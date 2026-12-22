@@ -1,0 +1,5 @@
+$theme_bg = rgb({{background_strip}})
+$theme_fg = rgb({{foreground_strip}})
+$theme_accent = rgb({{accent_strip}})
+$theme_muted = rgb({{muted_strip}})
+$theme_urgent = rgb({{color1_strip}})

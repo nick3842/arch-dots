@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+"""Minimal Omarchy-compatible synced theme switcher using colors.toml."""
+
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+try:
+    import tomllib
+except ModuleNotFoundError:
+    tomllib = None  # Fallback for Python < 3.11 (e.g. macOS local testing)
+
+
+def load_colors(path: Path) -> dict[str, str]:
+    if tomllib is not None:
+        with path.open("rb") as f:
+            return tomllib.load(f)
+    data: dict[str, str] = {}
+    for raw in path.read_text().splitlines():
+        stripped = raw.strip()
+        if not stripped or stripped.startswith("#") or "=" not in stripped:
+            continue
+        k, v = stripped.split("=", 1)
+        v = v.strip()
+        if v and v[0] in ("'", '"'):
+            quote = v[0]
+            end = v.find(quote, 1)
+            if end != -1:
+                v = v[1:end]
+        else:
+            v = v.split("#", 1)[0].strip()
+        data[k.strip()] = v
+    return data
+
+THEMES_DIR = Path.home() / ".config/themes"
+TEMPLATES_DIR = THEMES_DIR / "templates"
+STATE_DIR = Path.home() / ".local/state/themes/current"
+IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
+
+
+def build_vars(data: dict) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for k, v in data.items():
+        s = str(v)
+        out[k] = s
+        if s.startswith("#"):
+            out[f"{k}_strip"] = s[1:]
+
+    out.setdefault("mode", "dark")
+    out.setdefault("accent", out.get("color4", "#7aa2f7"))
+    out.setdefault("accent_strip", out["accent"].lstrip("#"))
+    out.setdefault("cursor", out.get("foreground", "#e0e6ed"))
+    out.setdefault("cursor_strip", out["cursor"].lstrip("#"))
+    out.setdefault("selection_background", out["accent"])
+    out.setdefault("selection_background_strip", out["accent_strip"])
+    out.setdefault("selection_foreground", out.get("background", "#181c22"))
+    out.setdefault("selection_foreground_strip", out["selection_foreground"].lstrip("#"))
+    out.setdefault("muted", out.get("color8", "#565f89"))
+    out.setdefault("muted_strip", out["muted"].lstrip("#"))
+    return out
+
+
+def render(text: str, mapping: dict[str, str]) -> str:
+    for k, v in mapping.items():
+        text = text.replace("{{" + k + "}}", v)
+    return text
+
+
+def run_quiet(cmd: list[str]) -> None:
+    if shutil.which(cmd[0]):
+        subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def list_themes() -> list[str]:
+    if not THEMES_DIR.exists():
+        return []
+    return sorted(
+        p.name
+        for p in THEMES_DIR.iterdir()
+        if p.is_dir() and (p / "colors.toml").exists()
+    )
+
+
+def main() -> None:
+    if len(sys.argv) != 2 or sys.argv[1] in ("-h", "--help", "--list"):
+        available = list_themes()
+        if len(sys.argv) == 2 and sys.argv[1] == "--list":
+            for name in available:
+                print(name)
+            sys.exit(0)
+        print("Usage: theme-set <theme-name> | --list")
+        if available:
+            print("Available:", ", ".join(available))
+        sys.exit(0 if available else 1)
+
+    name = sys.argv[1]
+    theme_dir = THEMES_DIR / name
+    colors_file = theme_dir / "colors.toml"
+    if not colors_file.exists():
+        sys.exit(f"Error: {colors_file} not found")
+
+    mapping = build_vars(load_colors(colors_file))
+
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(colors_file, STATE_DIR / "colors.toml")
+    (STATE_DIR / "name").write_text(name + "\n")
+
+    # 1. Render all .tpl templates
+    if TEMPLATES_DIR.exists():
+        for tpl in sorted(TEMPLATES_DIR.glob("*.tpl")):
+            target = STATE_DIR / tpl.name.removesuffix(".tpl")
+            target.write_text(render(tpl.read_text(), mapping))
+
+    # 2. Optional per-theme file overrides (e.g. btop.theme)
+    for override in ("btop.theme",):
+        src = theme_dir / override
+        if src.exists():
+            shutil.copy2(src, STATE_DIR / override)
+
+    # 3. Wallpaper (first image in backgrounds/, if present; hyprpaper 0.8+ IPC)
+    bg_dir = theme_dir / "backgrounds"
+    if bg_dir.is_dir():
+        imgs = sorted(p for p in bg_dir.iterdir() if p.suffix.lower() in IMAGE_EXTS)
+        if imgs:
+            bg_link = STATE_DIR / "background"
+            if bg_link.exists() or bg_link.is_symlink():
+                bg_link.unlink()
+            bg_link.symlink_to(imgs[0])
+            run_quiet(["hyprctl", "hyprpaper", "wallpaper", f",{imgs[0]}"])
+
+    # 4. Sync GTK light/dark color-scheme
+    scheme = "prefer-light" if mapping["mode"] == "light" else "prefer-dark"
+    run_quiet(["gsettings", "set", "org.gnome.desktop.interface", "color-scheme", scheme])
+
+    # 5. Live-reload running components
+    run_quiet(["hyprctl", "reload"])
+    run_quiet(["pkill", "-SIGUSR2", "waybar"])
+    run_quiet(["makoctl", "reload"])
+
+    print(f"Switched theme -> {name} ({mapping['mode']})")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+choice="$(theme-set --list | fuzzel --dmenu -p 'Theme: ')"
+if [[ -n "$choice" ]]; then
+  theme-set "$choice"
+fi

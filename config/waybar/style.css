@@ -1,0 +1,41 @@
+@import "colors.css";
+
+* {
+  font-family: "JetBrainsMono Nerd Font", monospace;
+  font-size: 13px;
+  border: none;
+  border-radius: 0;
+  min-height: 0;
+}
+
+window#waybar {
+  background-color: @bg;
+  color: @fg;
+  border-bottom: 1px solid @muted;
+}
+
+#workspaces button {
+  padding: 0 8px;
+  color: @muted;
+  background: transparent;
+}
+
+#workspaces button.active {
+  color: @accent;
+  border-bottom: 2px solid @accent;
+}
+
+#clock,
+#pulseaudio,
+#backlight,
+#network,
+#bluetooth,
+#battery,
+#tray {
+  padding: 0 8px;
+  color: @fg;
+}
+
+#battery.critical {
+  color: @urgent;
+}
