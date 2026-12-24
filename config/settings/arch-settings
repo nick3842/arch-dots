@@ -1,5 +1,6 @@
 #!/usr/bin/python3
 """Desktop controls for arch-dots. The services, not the UI, own their settings."""
+from collections import deque
 import json
 import os
 from pathlib import Path
@@ -8,6 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
+from time import monotonic
 import tomllib
 
 import gi
@@ -30,7 +32,7 @@ PAGES = [
     ('Shortcuts', 'preferences-desktop-keyboard-shortcuts', 'keybinds hotkeys super command'),
     ('Connections', 'network-wireless', 'wifi wi-fi internet network bluetooth devices'),
     ('Sound', 'audio-speakers', 'volume audio microphone mute input output mixer'),
-    ('Battery', 'battery', 'power profile energy saver charging cycles'),
+    ('Battery', 'battery', 'power draw average watts profile energy saver charging cycles'),
     ('Storage', 'drive-harddisk', 'files thunar drives disks backups clipboard history removable media'),
     ('System', 'computer', 'about software updates kernel hardware memory arch linux'),
 ]
@@ -45,10 +47,43 @@ def label(text, *classes):
     return Gtk.Label(label=text, xalign=0, css_classes=list(classes))
 
 
+class BatteryPower:
+    def __init__(self):
+        self.status = None
+        self.samples = deque()
+
+    def update(self, status, microwatts, now):
+        if status != self.status or microwatts is None:
+            self.samples.clear()
+            self.status = status
+        if status not in ('Charging', 'Discharging'):
+            idle = status in ('Full', 'Not charging')
+            return 'Battery power', 'No battery flow' if idle else 'Status unavailable', '—'
+
+        title = 'Battery draw' if status == 'Discharging' else 'Charging power'
+        if microwatts is None:
+            return title, 'Power reading unavailable', '—'
+
+        samples = self.samples
+        samples.append((now, abs(microwatts)))
+        while samples[0][0] < now - 60:
+            samples.popleft()
+        if len(samples) == 1:
+            self.started = now
+            interval = 'Current reading · building 60 s average'
+        elif now - self.started < 60:
+            interval = f'{int(now - self.started)} s average · building to 60 s'
+        else:
+            interval = '60 s rolling average'
+        watts = sum(value for _, value in samples) / len(samples) / 1_000_000
+        return title, interval, f'{watts:.1f} W'
+
+
 class Settings(Adw.Application):
     def __init__(self):
         super().__init__(application_id='org.archdots.Settings')
         self.pending = {}
+        self.battery_timer = None
         self.page = 'Appearance'
 
     def do_activate(self):
@@ -190,6 +225,9 @@ class Settings(Adw.Application):
         self.pending[key] = (GLib.timeout_add(200, apply), apply)
 
     def flush(self):
+        if self.battery_timer is not None:
+            GLib.source_remove(self.battery_timer)
+            self.battery_timer = None
         for handle, apply in list(self.pending.values()):
             GLib.source_remove(handle)
             apply()
@@ -396,8 +434,38 @@ class Settings(Adw.Application):
         def get(key):
             return (BATTERY / key).read_text().strip()
         self.group('Battery')
-        self.row(get('status'), get('capacity') + '%')
-        self.section.add(Gtk.LevelBar(value=int(get('capacity')) / 100, margin_start=16, margin_end=16, margin_bottom=14))
+        percentage = label('', 'dim-label')
+        state = self.row('', percentage)
+        level = Gtk.LevelBar(margin_start=16, margin_end=16, margin_bottom=14)
+        self.section.add(level)
+        power = BatteryPower()
+        watts = label('', 'numeric')
+        reading = self.row('', watts)
+
+        def refresh():
+            try:
+                status = get('status')
+                capacity = int(get('capacity'))
+            except (OSError, ValueError):
+                status = 'Unknown'
+                capacity = None
+            state.set_title(status)
+            percentage.set_label(f'{capacity}%' if capacity is not None else '—')
+            level.set_visible(capacity is not None)
+            if capacity is not None:
+                level.set_value(capacity / 100)
+            try:
+                value = int(get('power_now'))
+            except (OSError, ValueError):
+                value = None
+            title, interval, text = power.update(status, value, monotonic())
+            reading.set_title(title)
+            reading.set_subtitle(interval)
+            watts.set_label(text)
+            return GLib.SOURCE_CONTINUE
+
+        refresh()
+        self.battery_timer = GLib.timeout_add_seconds(2, refresh)
         self.row('Maximum capacity', f"{int(get('charge_full')) / int(get('charge_full_design')):.0%}")
         self.row('Cycle count', get('cycle_count'))
         self.group('Energy')

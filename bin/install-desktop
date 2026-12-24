@@ -13,4 +13,6 @@ sudo pacman -Syu --needed "${packages[@]}"
 # Keep Telegram's JPEG XL dependency independent of the host compositor.
 flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 flatpak install --user -y --or-update flathub org.telegram.desktop
+# Telegram auto-selects 95% at 91 DPI, leaving room in half-height tiles.
+flatpak override --user --env=QT_FONT_DPI=91 org.telegram.desktop
 xdg-user-dirs-update
