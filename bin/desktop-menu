@@ -9,6 +9,7 @@ choose() {
 
 case ${1:-} in
   settings) exec arch-settings ;;
+  notifications) exec arch-settings --notifications ;;
   power)
     action=$(choose Power Lock Suspend 'Log out' Restart 'Power off') || exit 0
     if [[ $action != Lock ]]; then

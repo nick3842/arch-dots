@@ -4,7 +4,7 @@ packages=(
   rofi papirus-icon-theme cliphist hyprpicker swappy libnotify
   loupe papers mpv file-roller 7zip qalculate-gtk mousepad
   blueman network-manager-applet nm-connection-editor gnome-disk-utility
-  keepassxc gnome-calendar snapshot font-manager pika-backup flatpak
+  keepassxc gnome-calendar gnome-online-accounts-gtk evolution-data-server snapshot font-manager pika-backup flatpak
   tumbler gvfs gvfs-mtp gvfs-smb gvfs-afc udisks2 thunar-volman
   thunar-archive-plugin ntfs-3g exfatprogs xdg-user-dirs xdg-terminal-exec
 )

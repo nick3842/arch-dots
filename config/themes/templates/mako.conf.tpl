@@ -16,3 +16,6 @@ default-timeout=5000
 [urgency=critical]
 border-color={{color1}}
 text-color={{foreground}}
+
+[mode=do-not-disturb]
+invisible=1

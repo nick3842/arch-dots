@@ -30,7 +30,7 @@
   "clock": {
     "timezone": "America/Chicago",
     "format": "{:%a %b %d  %H:%M}",
-    "format-alt": "{:%a %b %d  %I:%M %p}",
+    "on-click": "desktop-menu notifications",
     "on-click-right": "gnome-calendar",
     "tooltip-format": "<b>{:%A, %B %d}</b>\n\n<tt>{calendar}</tt>"
   },

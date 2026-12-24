@@ -81,6 +81,24 @@ def surface_colors(palette: dict[str, str]) -> dict[str, str]:
     }
 
 
+def settings_preview(image: Path) -> None:
+    """Crop once on theme change, not on each Settings launch."""
+    import gi
+    gi.require_version("GdkPixbuf", "2.0")
+    from gi.repository import GdkPixbuf
+
+    width, height = 1080, 270
+    source = GdkPixbuf.Pixbuf.new_from_file(str(image))
+    target = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, True, 8, width, height)
+    scale = max(width / source.get_width(), height / source.get_height())
+    source.scale(target, 0, 0, width, height, (width - source.get_width() * scale) / 2,
+                 (height - source.get_height() * scale) / 2, scale, scale,
+                 GdkPixbuf.InterpType.BILINEAR)
+    temp = STATE_DIR / 'preview.rgba.tmp'
+    temp.write_bytes(target.get_pixels())
+    temp.replace(STATE_DIR / 'preview.rgba')
+
+
 def gtk_theme(name: str, mode: str) -> None:
     # A distinct theme name makes GTK reload open windows when the palette changes.
     theme = f"ArchDots-{name}"
@@ -245,6 +263,8 @@ def main() -> None:
     if TEMPLATES_DIR.exists():
         for tpl in sorted(TEMPLATES_DIR.glob("*.tpl")):
             target = STATE_DIR / tpl.name.removesuffix(".tpl")
+            if target.name == "desktop.json":
+                continue  # Publish with the wallpaper below.
             if target.name == "arch-dots.json":
                 # OMP and Tern both watch this directory. Publish a complete file.
                 target = Path.home() / ".omp/agent/themes" / target.name
@@ -272,6 +292,12 @@ def main() -> None:
     bg_link = STATE_DIR / "background"
     bg_link.unlink(missing_ok=True)
     bg_link.symlink_to(image)
+    settings_preview(image)
+    # Publish the palette after the matching preview is ready.
+    desktop = STATE_DIR / 'desktop.json'
+    temp = desktop.with_suffix('.tmp')
+    temp.write_text(render((TEMPLATES_DIR / 'desktop.json.tpl').read_text(), mapping))
+    temp.replace(desktop)
     if shutil.which("chromium"):
         chromium_theme(theme_dir.name, mapping, image, change_image or reset_image)
     if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):

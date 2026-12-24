@@ -79,6 +79,12 @@ hl.on('hyprland.start', function()
     hl.exec_cmd('hyprpaper')
 end)
 
+hl.window_rule({
+    name = 'notification-center',
+    match = { class = '^org[.]archdots[.]Settings$', title = '^Notification Center$' },
+    float = true, move = 'monitor_w-window_w-14 60', border_size = 1,
+})
+
 local d = hl.dsp
 local function bind(key, description, action)
     hl.bind('SUPER + ' .. key, action, { description = description })
@@ -98,6 +104,7 @@ bind('SHIFT + V', 'Open clipboard history', d.exec_cmd('desktop-menu clipboard')
 bind('SHIFT + C', 'Pick a color', d.exec_cmd('hyprpicker -a -n'))
 bind('SHIFT + A', 'Annotate a screenshot', d.exec_cmd('desktop-menu annotate'))
 bind('comma', 'Open settings', d.exec_cmd('desktop-menu settings'))
+bind('N', 'Toggle notification center', d.exec_cmd('desktop-menu notifications'))
 bind('Escape', 'Open power menu', d.exec_cmd('desktop-menu power'))
 bind('T', 'Choose a theme', d.exec_cmd('theme-picker'))
 -- A temporary workspace leaves tiling, fullscreen and focus history intact.

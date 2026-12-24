@@ -61,6 +61,7 @@ if ! $SKIP_PACKAGES; then
   sudo pacman -Syu --noconfirm
   sudo pacman -S --needed --noconfirm \
     base-devel git bash-completion curl wget unzip jq python python-gobject gdk-pixbuf2 gtk4 libadwaita \
+    wayland libxkbcommon dbus mesa adwaita-fonts \
     hyprland xdg-desktop-portal-hyprland xdg-desktop-portal-gtk \
     hyprpolkitagent hyprlock hypridle hyprpaper \
     greetd greetd-tuigreet greetd-regreet sway \
@@ -191,6 +192,14 @@ if ! $SKIP_DEV; then
     log "Installing Codex CLI"
     curl -fsSL https://chatgpt.com/codex/install.sh | sh || echo "Note: Codex CLI install failed; retry manually."
   fi
+fi
+
+if ! $SKIP_PACKAGES; then
+  log "Building Settings and Notification Center"
+  if ! command -v cargo >/dev/null; then
+    sudo pacman -S --needed --noconfirm rust
+  fi
+  "$REPO_DIR/bin/install-settings"
 fi
 
 # Tern can keep a session daemon across a login-shell change. Select Fish

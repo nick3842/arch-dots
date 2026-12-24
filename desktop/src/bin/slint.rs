@@ -1,0 +1,299 @@
+use arch_desktop::{Desktop, Kind, PAGES, Palette, Row};
+use slint::{
+    Color, ComponentHandle, Image, Model, ModelRc, SharedPixelBuffer, Timer, TimerMode, VecModel,
+};
+use std::{cell::RefCell, rc::Rc};
+
+slint::slint! {
+    #[edition = "1.19"]
+    export { Shell, Skin, Item, Control, Page } from "ui.slint";
+}
+
+fn color(rgb: u32) -> Color {
+    Color::from_argb_encoded(0xff00_0000 | rgb)
+}
+
+fn apply_palette(ui: &Shell, palette: Palette) {
+    let skin = ui.global::<Skin>();
+    skin.set_bg(color(palette.bg));
+    skin.set_fg(color(palette.fg));
+    skin.set_panel(color(palette.panel));
+    skin.set_accent(color(palette.accent));
+    skin.set_selected(color(palette.selected));
+    skin.set_secondary(color(palette.secondary));
+    skin.set_muted(color(palette.muted));
+}
+
+fn item(index: usize, row: &Row) -> Item {
+    let mut out = Item {
+        index: index as i32,
+        subtitle: row.subtitle.as_str().into(),
+        clear_index: -1,
+        ..Default::default()
+    };
+    let mut title = row.title.as_str();
+    out.control = match &row.kind {
+        Kind::Group => Control::Group,
+        Kind::Preview => Control::Preview,
+        Kind::Info(value) => {
+            out.readout = value.as_str().into();
+            Control::Info
+        }
+        Kind::Action => Control::Action,
+        Kind::Palette { dots, selected } => {
+            out.dots = ModelRc::from(dots.map(color).as_slice());
+            out.checked = *selected;
+            Control::Palette
+        }
+        Kind::Toggle(checked) => {
+            out.checked = *checked;
+            Control::Toggle
+        }
+        Kind::Slider {
+            value,
+            min,
+            max,
+            step,
+            unit,
+        } => {
+            out.value = *value;
+            out.low = *min;
+            out.high = *max;
+            out.step = *step;
+            out.readout = unit.as_str().into();
+            Control::Slider
+        }
+        Kind::Choice { options, selected } => {
+            out.options = ModelRc::new(VecModel::from(
+                options
+                    .iter()
+                    .map(|s| s.as_str().into())
+                    .collect::<Vec<_>>(),
+            ));
+            out.value = *selected as f32;
+            Control::Choice
+        }
+        Kind::Entry => Control::Entry,
+        Kind::Level(value) => {
+            out.value = *value;
+            Control::Level
+        }
+        Kind::Notice {
+            live,
+            actionable,
+            expanded,
+        } => {
+            if let Some((app, summary)) = title.split_once('\n') {
+                out.readout = app.into();
+                title = summary;
+            }
+            out.live = *live;
+            out.actionable = *actionable;
+            out.expanded = *expanded;
+            Control::Notice
+        }
+    };
+    out.title = title.into();
+    out
+}
+
+struct View {
+    desktop: RefCell<Desktop>,
+    ui: slint::Weak<Shell>,
+    rows: Rc<VecModel<Item>>,
+    timer: Timer,
+}
+
+impl View {
+    fn filter(&self) {
+        let desktop = self.desktop.borrow();
+        let pages = PAGES
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| desktop.matches(*i))
+            .map(|(i, (title, _))| Page {
+                index: i as i32,
+                title: (*title).into(),
+            })
+            .collect::<Vec<_>>();
+        self.ui
+            .unwrap()
+            .set_pages(ModelRc::new(VecModel::from(pages)));
+    }
+
+    fn render(&self) {
+        let ui = self.ui.unwrap();
+        let d = self.desktop.borrow();
+        apply_palette(&ui, d.palette);
+        ui.set_message(d.message.as_str().into());
+        if d.center {
+            let quiet = d
+                .rows
+                .first()
+                .filter(|row| matches!(row.kind, Kind::Toggle(_)));
+            ui.set_has_header(quiet.is_some());
+            ui.set_quiet(quiet.is_some_and(|row| matches!(row.kind, Kind::Toggle(true))));
+            ui.set_date(
+                quiet.map_or_else(Default::default, |row| row.subtitle.to_uppercase().into()),
+            );
+        } else {
+            ui.set_page(d.page as i32);
+            ui.set_heading(PAGES[d.page].0.into());
+            // The allocator can reuse the old Vec's address on theme changes.
+            // The Slint RGBA buffer is shared, so comparison needs no image copy.
+            let skin = ui.global::<Skin>();
+            let old = skin.get_wallpaper().to_rgba8();
+            if let Some(wall) = &d.wallpaper {
+                if old
+                    .as_ref()
+                    .is_none_or(|image| image.as_bytes() != wall.rgba)
+                {
+                    skin.set_wallpaper(Image::from_rgba8(SharedPixelBuffer::clone_from_slice(
+                        &wall.rgba,
+                        wall.width,
+                        wall.height,
+                    )));
+                }
+            } else if old.is_some() {
+                skin.set_wallpaper(Image::default());
+            }
+        }
+
+        // Fold the center's header actions into the appropriate toolbars, retaining
+        // the source row number for every event sent back to Desktop.
+        let mut source = d.rows.iter().enumerate().peekable();
+        if d.center && ui.get_has_header() {
+            source.nth(2);
+        }
+        let mut agenda = false;
+        let mut first = true;
+        let mut count = 0;
+        while let Some((index, row)) = source.next() {
+            let mut next = item(index, row);
+            if d.center && matches!(row.kind, Kind::Group) {
+                agenda = row.title == "Up next";
+                if let Some(&(i, candidate)) = source.peek()
+                    && matches!(candidate.kind, Kind::Action)
+                    && candidate.title == "Clear history"
+                {
+                    next.clear_index = i as i32;
+                    source.next();
+                }
+            }
+            if d.center && row.title == "No notifications" && matches!(row.kind, Kind::Info(_)) {
+                agenda = false;
+                next.control = Control::Empty;
+            } else if agenda && matches!(row.kind, Kind::Info(_)) && !row.subtitle.is_empty() {
+                // Dated calendar entries are launchable despite using the Info presentation.
+                next.control = Control::Action;
+            }
+            next.agenda = agenda;
+            next.first = first;
+            next.last = source.peek().is_none_or(|(_, following)| {
+                matches!(following.kind, Kind::Group | Kind::Notice { .. })
+            });
+            first = matches!(row.kind, Kind::Group | Kind::Preview);
+            // Preserve controls and keyboard focus across live status changes.
+            if count == self.rows.row_count() {
+                self.rows.push(next);
+            } else if self.rows.row_data(count).as_ref() != Some(&next) {
+                self.rows.set_row_data(count, next);
+            }
+            count += 1;
+        }
+        while self.rows.row_count() > count {
+            self.rows.remove(self.rows.row_count() - 1);
+        }
+    }
+
+    fn sync_timer(&self) {
+        let delay = self.desktop.borrow().delay();
+        if delay != self.timer.interval() {
+            self.timer.set_interval(delay);
+        }
+    }
+
+    fn update(&self, operation: impl FnOnce(&mut Desktop)) {
+        operation(&mut self.desktop.borrow_mut());
+        self.render();
+        self.sync_timer();
+    }
+}
+
+fn main() -> Result<(), slint::PlatformError> {
+    slint::BackendSelector::new()
+        .backend_name("winit".into())
+        .renderer_name("software".into())
+        .select()?;
+    slint::set_xdg_app_id("org.archdots.Settings")?;
+    let desktop = Desktop::new();
+    let ui = Shell::new()?;
+    ui.set_center(desktop.center);
+    let view = Rc::new(View {
+        desktop: RefCell::new(desktop),
+        ui: ui.as_weak(),
+        rows: Rc::new(VecModel::default()),
+        timer: Timer::default(),
+    });
+    ui.set_rows(view.rows.clone().into());
+    if !ui.get_center() {
+        view.filter();
+    }
+    view.render();
+    ui.on_search({
+        let view = view.clone();
+        move |query| {
+            view.desktop.borrow_mut().search = query.to_string();
+            view.filter();
+        }
+    });
+    ui.on_navigate({
+        let view = view.clone();
+        move |page| view.update(|d| d.navigate(page as usize))
+    });
+    ui.on_refresh({
+        let view = view.clone();
+        move || view.update(Desktop::refresh)
+    });
+    if ui.get_center() {
+        let weak = ui.as_weak();
+        ui.global::<Skin>().on_lost_activation(move || {
+            let _ = weak.unwrap().hide();
+        });
+    }
+    ui.on_activate({
+        let view = view.clone();
+        move |index, value| {
+            let index = index as usize;
+            view.update(|d| {
+                let launch = d.center
+                    && match &d.rows[index].kind {
+                        Kind::Notice { actionable, .. } => *actionable && value == 2.,
+                        Kind::Action => d.rows[index].title != "Clear history",
+                        Kind::Info(_) => !d.rows[index].subtitle.is_empty(),
+                        _ => false,
+                    };
+                d.activate(index, value);
+                if launch && d.message.is_empty() {
+                    let _ = view.ui.unwrap().hide();
+                }
+            });
+        }
+    });
+    let weak = Rc::downgrade(&view);
+    view.timer.start(
+        TimerMode::Repeated,
+        view.desktop.borrow().delay(),
+        move || {
+            if let Some(view) = weak.upgrade() {
+                if view.desktop.borrow_mut().tick() {
+                    view.render();
+                }
+                view.sync_timer();
+            }
+        },
+    );
+    let result = ui.run();
+    view.desktop.borrow_mut().flush();
+    result
+}

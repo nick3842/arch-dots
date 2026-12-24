@@ -1,0 +1,793 @@
+export global Skin {
+    in property <color> bg;
+    in property <color> fg;
+    in property <color> panel;
+    in property <color> accent;
+    in property <color> selected;
+    in property <color> secondary;
+    in property <color> muted;
+    in property <image> wallpaper;
+    in-out property <bool> entered;
+    callback lost-activation;
+}
+
+export struct Page { index: int, title: string }
+export enum Control { group, preview, info, action, palette, toggle, slider, choice, entry, level, notice, empty }
+export struct Item {
+    index: int, control: Control, title: string, subtitle: string, readout: string,
+    first: bool, last: bool, checked: bool, dots: [color], options: [string],
+    value: float, low: float, high: float, step: float,
+    live: bool, actionable: bool, expanded: bool, agenda: bool, clear-index: int,
+}
+
+component Glyph inherits Path {
+    in property <color> ink: Skin.fg;
+    width: 18px;
+    height: 18px;
+    stroke: ink;
+    stroke-width: 1.8px;
+    stroke-line-cap: round;
+    stroke-line-join: round;
+    viewbox-width: 24;
+    viewbox-height: 24;
+}
+
+component Press inherits FocusScope {
+    in property <string> label;
+    in property <length> radius: 12px;
+    in property <bool> selected;
+    out property <bool> hovered: touch.has-hover;
+    callback clicked;
+    callback reveal;
+    callback adjust(int);
+    in property <bool> adjustable;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { root.clicked(); }
+    changed hovered => { if (root.hovered) { Skin.entered = true; } }
+    focus-gained(reason) => { root.reveal(); }
+    focus-lost(reason) => {
+        if (reason == FocusReason.window-activation && Skin.entered) { Skin.lost-activation(); }
+    }
+    key-pressed(event) => {
+        if (event.text == Key.Return || event.text == Key.Space) {
+            root.clicked();
+            return accept;
+        }
+        if (root.adjustable && (event.text == Key.UpArrow || event.text == Key.DownArrow)) {
+            root.adjust(event.text == Key.UpArrow ? -1 : 1);
+            return accept;
+        }
+        reject
+    }
+    Rectangle {
+        border-radius: root.radius;
+        background: touch.pressed ? Skin.fg.with-alpha(0.13) : touch.has-hover ? Skin.fg.with-alpha(0.07) : root.selected ? Skin.selected : transparent;
+        border-width: root.has-focus ? 2px : root.selected ? 1px : 0px;
+        border-color: root.has-focus ? Skin.accent : Skin.accent.with-alpha(0.24);
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.focus(); root.clicked(); }
+    }
+    @children
+}
+
+component Tool inherits Press {
+    in property <string> symbol;
+    width: 32px;
+    height: 32px;
+    radius: 16px;
+    Tooltip {
+        Rectangle {
+            width: tip.preferred-width + 20px;
+            height: 30px;
+            background: Skin.fg;
+            border-radius: 8px;
+            tip := Text { text: root.label; color: Skin.bg; font-size: 13px; }
+        }
+    }
+    Glyph {
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        ink: root.selected || root.hovered ? Skin.accent : Skin.fg;
+        commands: root.symbol;
+    }
+}
+
+component Field inherits Rectangle {
+    in property <string> hint;
+    in-out property <string> text <=> input.text;
+    out property <bool> focused: input.has-focus;
+    callback edited(string);
+    callback accepted;
+    callback reveal;
+    forward-focus: input;
+    public function select-all() { input.select-all(); }
+    clip: true;
+    if input.text == "" : Text {
+        color: Skin.secondary;
+        text: root.hint;
+        x: 0px;
+        width: parent.width;
+        overflow: elide;
+    }
+    input := TextInput {
+        private property <length> shift;
+        x: min(0px, max(root.width - self.width - self.text-cursor-width, self.shift));
+        width: max(root.width - self.text-cursor-width, self.preferred-width);
+        height: parent.height;
+        vertical-alignment: center;
+        color: Skin.fg;
+        selection-background-color: Skin.accent;
+        selection-foreground-color: Skin.bg;
+        accessible-label: root.hint;
+        changed has-focus => { if (self.has-focus) { root.reveal(); } }
+        cursor-position-changed(position) => {
+            self.shift = clamp(self.shift, -position.x, root.width - self.text-cursor-width - position.x);
+        }
+        accepted => { root.accepted(); }
+        edited => { root.edited(self.text); }
+    }
+}
+
+// Native kinetic scrolling, with a draggable overlay thumb in the desktop palette.
+component Pane inherits Rectangle {
+    in property <length> extent;
+    private property <length> limit: max(0px, extent - self.height);
+    changed limit => { view.content-y = clamp(view.content-y, -limit, 0px); }
+    public function jump(y: length) { view.content-y = clamp(-y, -limit, 0px); }
+    public function shift(delta: length) { root.jump(delta - view.content-y); }
+    public function reveal(top: length, size: length) {
+        if (top < self.absolute-position.y) {
+            root.shift(top - self.absolute-position.y - 5px);
+        } else if (top + size > self.absolute-position.y + self.height) {
+            root.shift(top + min(size, self.height) - self.absolute-position.y - self.height + 5px);
+        }
+    }
+    view := Flickable {
+        content-width: root.width;
+        content-height: max(root.height, root.extent);
+        mouse-drag-pan-enabled: false;
+        @children
+    }
+    if root.limit > 0px : Rectangle {
+        width: 10px;
+        x: parent.width - self.width;
+        thumb := Rectangle {
+            width: drag.has-hover || drag.pressed ? 6px : 3px;
+            height: max(24px, parent.height * parent.height / root.extent);
+            x: (parent.width - self.width) / 2;
+            y: -view.content-y * ((parent.height - self.height) / root.limit);
+            background: Skin.fg.with-alpha(drag.has-hover || drag.pressed ? 0.5 : 0.19);
+            border-radius: 3px;
+        }
+        drag := TouchArea {
+            private property <length> offset;
+            function update() {
+                root.jump((self.mouse-y - self.offset) * (root.limit / max(1px, self.height - thumb.height)));
+            }
+            pointer-event(event) => {
+                if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                    self.offset = self.mouse-y < thumb.y || self.mouse-y > thumb.y + thumb.height ? thumb.height / 2 : self.mouse-y - thumb.y;
+                    self.update();
+                }
+            }
+            moved => { if (self.pressed) { self.update(); } }
+            scroll-event(event) => { root.shift(-event.delta-y); accept }
+        }
+    }
+}
+
+component Range inherits FocusScope {
+    in property <Item> item;
+    callback commit(float);
+    callback reveal;
+    private property <float> span: item.high - item.low;
+    private property <float> pointer-value: root.snap(item.low + span * ((drag.mouse-x - 8px) / (drag.width - 16px)));
+    private property <float> current: drag.pressed ? pointer-value : item.value;
+    pure function snap(v: float) -> float {
+        return clamp(item.low + round((v - item.low) / item.step) * item.step, item.low, item.high);
+    }
+    accessible-role: slider;
+    accessible-label: item.title;
+    accessible-value: "\{current}";
+    accessible-action-increment => { root.commit(root.snap(current + item.step)); }
+    accessible-action-decrement => { root.commit(root.snap(current - item.step)); }
+    focus-gained(reason) => { root.reveal(); }
+    key-pressed(event) => {
+        if (event.text == Key.RightArrow || event.text == Key.UpArrow) {
+            root.commit(root.snap(current + item.step));
+        } else if (event.text == Key.LeftArrow || event.text == Key.DownArrow) {
+            root.commit(root.snap(current - item.step));
+        } else if (event.text == Key.Home || event.text == Key.End) {
+            root.commit(event.text == Key.Home ? item.low : item.high);
+        } else { return reject; }
+        accept
+    }
+    track := Rectangle {
+        x: 8px;
+        y: (parent.height - self.height) / 2;
+        width: parent.width - 88px;
+        height: 5px;
+        background: Skin.fg.with-alpha(0.17);
+        border-radius: 3px;
+        fill := Rectangle {
+            x: 0px;
+            width: parent.width * clamp((root.current - root.item.low) / root.span, 0, 1);
+            background: Skin.accent;
+            border-radius: 3px;
+        }
+        Rectangle {
+            width: 16px;
+            height: 16px;
+            x: fill.width - self.width / 2;
+            y: (parent.height - self.height) / 2;
+            border-radius: 8px;
+            border-width: root.has-focus || drag.has-hover ? 3px : 1px;
+            border-color: Skin.accent;
+            background: Skin.fg;
+        }
+    }
+    drag := TouchArea {
+        x: 0px;
+        width: track.width + 16px;
+        mouse-cursor: pointer;
+        pointer-event(event) => {
+            if (event.button == PointerEventButton.left) {
+                if (event.kind == PointerEventKind.down) { root.focus(); }
+                if (event.kind == PointerEventKind.up && root.pointer-value != root.item.value) {
+                    root.commit(root.pointer-value);
+                }
+            }
+        }
+    }
+    Text {
+        x: parent.width - self.width;
+        width: 68px;
+        color: Skin.accent;
+        horizontal-alignment: right;
+        font-weight: 600;
+        text: "\{round(root.current * 100) / 100}\{root.item.readout}";
+    }
+}
+
+component Hero inherits Rectangle {
+    in property <string> title;
+    border-radius: 16px;
+    background: Skin.selected;
+    clip: true;
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: Skin.wallpaper;
+        image-fit: cover;
+    }
+    Rectangle { background: @linear-gradient(0deg, #070c16da, #070c1600 95%); }
+    Text {
+        x: 20px;
+        y: parent.height - 65px;
+        color: Skin.accent;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 1.4px;
+        text: "CURRENT THEME";
+    }
+    Text {
+        x: 20px;
+        y: parent.height - 51px;
+        color: white;
+        font-size: 27px;
+        font-weight: 800;
+        text: root.title;
+    }
+}
+
+component Record inherits Rectangle {
+    in property <Item> item;
+    in property <bool> center;
+    in property <bool> initial;
+    callback activate(int, float);
+    callback reveal;
+    private property <bool> group: item.control == Control.group;
+    private property <bool> notice: item.control == Control.notice;
+    private property <bool> preview: item.control == Control.preview;
+    private property <bool> empty: item.control == Control.empty;
+    private property <bool> palette: item.control == Control.palette;
+    private property <bool> choice: item.control == Control.choice;
+    private property <bool> slider: item.control == Control.slider;
+    private property <bool> level: item.control == Control.level;
+    private property <bool> entry: item.control == Control.entry;
+    private property <bool> action: item.control == Control.action;
+    private property <bool> toggle: item.control == Control.toggle;
+    private property <bool> stacked: slider && root.width < 470px;
+    private property <length> before: initial ? 0px : group ? (center ? 12px : 21px) : notice && !item.first ? 10px : 0px;
+    private property <length> inset: group ? 0px : 15px;
+    private property <length> left: inset + (palette ? 28px : 0px);
+    private property <length> right: inset + (group && item.agenda ? 84px : group && item.clear-index >= 0 ? 68px : palette ? 110px : toggle ? 56px : slider && !stacked ? root.width * 0.56 : action ? 24px : item.control == Control.info && item.readout != "" ? info.width + 12px : 0px);
+    private property <length> labels: heading.height + (item.subtitle != "" ? subtitle.height + 3px : 0px);
+    private property <length> extra: stacked ? 37px : level ? 16px : choice ? item.options.length * 36px + 5px : 0px;
+    private property <length> card-height: preview ? 150px : empty ? 146px : notice ? labels + 53px : group ? max(center ? 32px : 22px, labels) + 10px : level && item.title == "" ? 30px : max(54px, labels + 24px + extra, info.preferred-height + 24px);
+    height: before + card-height;
+    min-width: 0px;
+    card := Rectangle {
+        y: root.before;
+        height: root.card-height;
+        border-top-left-radius: root.item.first || root.notice ? 15px : 0px;
+        border-top-right-radius: self.border-top-left-radius;
+        border-bottom-left-radius: root.item.last || root.notice ? 15px : 0px;
+        border-bottom-right-radius: self.border-bottom-left-radius;
+        background: root.group || root.preview || root.empty ? transparent : root.item.agenda || (root.palette && root.item.checked) ? Skin.selected : Skin.panel;
+        if !root.item.first && !root.group && !root.notice && !root.empty && !root.level : Rectangle {
+            y: 0px;
+            height: 1px;
+            width: parent.width - 30px;
+            background: Skin.fg.with-alpha(0.08);
+        }
+        if root.preview : Hero { title: root.item.title; }
+        if root.empty : Glyph {
+            x: (parent.width - self.width) / 2;
+            y: 49px;
+            width: 34px;
+            height: 34px;
+            ink: Skin.muted;
+            commands: "M5 10C5 1 19 1 19 10V14L21 17H3L5 14Z M10 20Q12 22 14 20";
+        }
+        if root.action || root.toggle || root.palette || root.notice : Press {
+            label: root.item.title;
+            clicked => { root.activate(root.item.index, root.toggle && !root.item.checked ? 1 : 0); }
+            reveal => { root.reveal(); }
+        }
+        if root.palette : Glyph {
+            x: 15px;
+            y: (parent.height - self.height) / 2;
+            commands: root.item.checked ? "M4 12 L10 18 L20 6" : "M4 4H20V20H4Z M4 14H20 M11 4V14";
+            ink: root.item.checked ? Skin.accent : Skin.muted;
+        }
+        for dot[i] in root.item.dots : Rectangle {
+            width: 15px;
+            height: 15px;
+            border-radius: 8px;
+            x: parent.width - 30px - (4 - i) * 20px;
+            y: (parent.height - self.height) / 2;
+            background: dot;
+        }
+        if root.toggle : Rectangle {
+            x: parent.width - 57px;
+            y: (parent.height - self.height) / 2;
+            width: 42px;
+            height: 24px;
+            border-radius: 12px;
+            background: root.item.checked ? Skin.accent : Skin.fg.with-alpha(0.21);
+            Rectangle {
+                x: root.item.checked ? 21px : 3px;
+                y: 3px;
+                width: 18px;
+                height: 18px;
+                border-radius: 9px;
+                background: root.item.checked ? Skin.bg : Skin.fg;
+                animate x { duration: 110ms; easing: ease-out; }
+            }
+        }
+        if root.action : Glyph {
+            x: parent.width - 33px;
+            y: (parent.height - self.height) / 2;
+            ink: Skin.secondary;
+            commands: "M9 5L16 12L9 19";
+        }
+        heading := Text {
+            x: root.left;
+            y: root.empty ? 95px : root.notice ? 38px : (parent.height - root.labels - root.extra - (root.group ? 10px : 0px)) / 2;
+            horizontal-alignment: root.empty ? TextHorizontalAlignment.center : TextHorizontalAlignment.left;
+            width: parent.width - root.left - root.right;
+            height: self.preferred-height;
+            text: root.preview || root.entry ? "" : root.item.title;
+            color: (root.palette && root.item.checked) || (root.center && root.action) ? Skin.accent : Skin.fg;
+            font-weight: root.group || root.notice || (root.palette && root.item.checked) || (root.center && root.action) ? 700 : 400;
+            wrap: word-wrap;
+            max-lines: root.notice && !root.item.expanded ? 2 : 0;
+            overflow: root.notice && !root.item.expanded ? elide : clip;
+        }
+        subtitle := Text {
+            x: root.left;
+            y: heading.y + heading.height + 3px;
+            width: heading.width;
+            height: self.preferred-height;
+            text: root.preview ? "" : root.item.subtitle;
+            wrap: word-wrap;
+            max-lines: root.notice && !root.item.expanded ? 2 : 0;
+            overflow: root.notice && !root.item.expanded ? elide : clip;
+            font-size: root.notice ? 15px : 13px;
+            color: Skin.secondary;
+        }
+        info := Text {
+            width: min(self.preferred-width, parent.width * 0.53);
+            x: parent.width - self.width - 15px;
+            text: root.item.control == Control.info ? root.item.readout : "";
+            color: Skin.accent;
+            wrap: word-wrap;
+            horizontal-alignment: TextHorizontalAlignment.right;
+            font-weight: 600;
+            font-size: 14px;
+        }
+        if root.slider : Range {
+            item: root.item;
+            width: root.stacked ? parent.width - 30px : root.right - 26px;
+            x: parent.width - self.width - 15px;
+            y: root.stacked ? parent.height - 46px : (parent.height - self.height) / 2;
+            height: 36px;
+            commit(value) => { root.activate(root.item.index, value); }
+            reveal => { root.reveal(); }
+        }
+        if root.entry : Rectangle {
+            border-width: tester.focused ? 2px : 0px;
+            border-radius: 12px;
+            border-color: Skin.accent;
+            tester := Field {
+                x: 15px;
+                width: parent.width - 30px;
+                hint: root.item.title;
+                reveal => { root.reveal(); }
+            }
+        }
+        if root.level : Rectangle {
+            x: 15px;
+            y: parent.height - 19px;
+            width: parent.width - 30px;
+            height: 7px;
+            border-radius: 4px;
+            background: Skin.fg.with-alpha(0.15);
+            Rectangle {
+                x: 0px;
+                width: parent.width * clamp(root.item.value, 0, 1);
+                border-radius: 4px;
+                background: Skin.accent;
+            }
+        }
+        for option[i] in root.item.options : Press {
+            x: 15px;
+            y: parent.height - root.extra - 7px + 36px * i;
+            width: parent.width - 30px;
+            height: 34px;
+            selected: i == root.item.value;
+            label: option;
+            clicked => { root.activate(root.item.index, i); }
+            reveal => { root.reveal(); }
+            Text { x: 12px; text: option; color: i == root.item.value ? Skin.accent : Skin.fg; }
+            if i == root.item.value : Glyph {
+                x: parent.width - 30px;
+                y: 8px;
+                commands: "M4 12L10 18L20 6";
+                ink: Skin.accent;
+            }
+        }
+        if root.notice : Text {
+            x: 15px;
+            y: 12px;
+            width: parent.width - (root.item.actionable ? 100px : 63px);
+            text: root.item.readout;
+            color: Skin.accent;
+            font-size: 12px;
+            font-weight: 700;
+            overflow: elide;
+        }
+        if root.notice && root.item.actionable : Tool {
+            x: parent.width - 73px;
+            y: 4px;
+            symbol: "M9 5L16 12L9 19";
+            label: "Open";
+            clicked => { root.activate(root.item.index, 2); }
+            reveal => { root.reveal(); }
+        }
+        if root.notice : Tool {
+            x: parent.width - 39px;
+            y: 4px;
+            symbol: "M7 7L17 17M7 17L17 7";
+            label: root.item.live ? "Dismiss" : "Hide";
+            clicked => { root.activate(root.item.index, 1); }
+            reveal => { root.reveal(); }
+        }
+        if root.group && root.item.agenda : Tool {
+            x: parent.width - 72px;
+            y: 0px;
+            symbol: "M12 3C6 3 6 12 12 12C18 12 18 3 12 3M4 21C4 12 20 12 20 21Z";
+            label: "Online Accounts";
+            clicked => { root.activate(2, 0); }
+            reveal => { root.reveal(); }
+        }
+        if root.group && root.item.agenda : Tool {
+            x: parent.width - 34px;
+            y: 0px;
+            symbol: "M3 5H21V21H3Z M3 10H21 M8 3V7M16 3V7";
+            label: "Open Calendar";
+            clicked => { root.activate(1, 0); }
+            reveal => { root.reveal(); }
+        }
+        if root.item.clear-index >= 0 : Press {
+            x: parent.width - 62px;
+            y: 0px;
+            width: 62px;
+            height: 32px;
+            label: "Clear history";
+            clicked => { root.activate(root.item.clear-index, 0); }
+            reveal => { root.reveal(); }
+            Text { text: "Clear"; color: Skin.fg; font-weight: 700; }
+        }
+    }
+}
+
+export component Shell inherits Window {
+    in property <bool> center;
+    in property <[Page]> pages;
+    in property <[Item]> rows;
+    in property <int> page;
+    in property <string> heading;
+    in property <string> date;
+    in property <bool> has-header;
+    in property <bool> quiet;
+    in property <string> message;
+    callback refresh;
+    callback search(string);
+    callback navigate(int);
+    callback activate(int, float);
+    private property <bool> narrow: !center && self.width < 650px;
+    private property <bool> browsing;
+    private property <bool> focusing-page;
+    private property <length> rail: center || narrow ? 0px : 217px;
+    private property <[string]> icons: [
+        "M3 4H21V20H3Z M3 15H21 M12 4V15 M7 8H8M7 11H8",
+        "M3 4H21V17H3Z M8 21H16M12 17V21",
+        "M3 4H10V12H3Z M14 4H21V9H14Z M3 16H10V20H3Z M14 13H21V20H14Z",
+        "M2 5H22V19H2Z M6 9H7M11 9H12M16 9H17 M6 12H7M11 12H12M16 12H17M8 15H16",
+        "M3 4H21V20H3Z M3 14H21 M12 14V20",
+        "M8 8H16V16H8Z M8 8V5C8 1 2 1 2 5C2 8 5 8 8 8 M16 8V5C16 1 22 1 22 5C22 8 19 8 16 8 M8 16V19C8 23 2 23 2 19C2 16 5 16 8 16 M16 16V19C16 23 22 23 22 19C22 16 19 16 16 16",
+        "M2 8Q12 0 22 8 M5 12Q12 6 19 12 M8 16Q12 12 16 16 M12 20H12.1",
+        "M3 9H7L13 4V20L7 15H3Z M16 9Q19 12 16 15 M19 6Q25 12 19 18",
+        "M2 6H20V18H2Z M22 10V14 M6 10V14 M10 10V14 M14 10V14",
+        "M3 14L6 4H18L21 14V20H3Z M3 14H21M16 17H17",
+        "M12 2C25 2 25 22 12 22C-1 22 -1 2 12 2 M12 11V17M12 7V7.5"
+    ];
+    title: center ? "Notification Center" : "System Settings";
+    no-frame: true;
+    preferred-width: center ? 416px : 900px;
+    preferred-height: center ? 680px : 660px;
+    min-width: 360px;
+    min-height: 340px;
+    default-font-family: "Adwaita Sans";
+    default-font-size: 15px;
+    background: Skin.bg;
+    forward-focus: keys;
+    function go(index: int) {
+        root.browsing = false;
+        root.navigate(index);
+        body.jump(0px);
+    }
+    function clear-query() {
+        query.text = "";
+        root.search("");
+        navigation.jump(0px);
+    }
+    keys := FocusScope {
+        focus-on-tab-navigation: false;
+        focus-lost(reason) => {
+            if (reason == FocusReason.window-activation && Skin.entered) { Skin.lost-activation(); }
+        }
+        TouchArea {
+            enabled: root.center;
+            changed has-hover => { if (self.has-hover) { Skin.entered = true; } }
+        }
+        capture-key-pressed(event) => {
+            if (!root.center && event.modifiers.control && event.text == "f") {
+                root.browsing = root.narrow;
+                query.focus();
+                query.select-all();
+            } else if (event.text == Key.Escape) {
+                if (query.text != "") { root.clear-query(); }
+                else if (root.narrow && root.browsing) { root.browsing = false; keys.focus(); }
+                else { root.close(); }
+            } else if ((event.modifiers.control && event.text == "r") || event.text == Key.F5) {
+                root.refresh();
+            } else { return reject; }
+            accept
+        }
+        key-pressed(event) => {
+            if (event.text == Key.PageDown || event.text == Key.PageUp) {
+                body.shift((event.text == Key.PageDown ? 1 : -1) * (body.height - 42px));
+            } else if (event.text == Key.DownArrow || event.text == Key.UpArrow) {
+                body.shift(event.text == Key.DownArrow ? 48px : -48px);
+            } else if (event.text == Key.Home || event.text == Key.End) {
+                body.jump(event.text == Key.Home ? 0px : body.extent);
+            } else { return reject; }
+            accept
+        }
+        main := Rectangle {
+            visible: !root.narrow || !root.browsing;
+            x: root.rail;
+            width: root.width - root.rail;
+            bar := WindowMoveArea {
+                y: 0px;
+                height: root.center ? 79px : 46px;
+                if !root.center : Text {
+                    text: root.heading;
+                    color: Skin.fg;
+                    font-weight: 700;
+                }
+                if root.narrow : Tool {
+                    x: 8px;
+                    y: 7px;
+                    label: "Show settings pages";
+                    symbol: "M3 5H21M3 12H21M3 19H21";
+                    clicked => { root.browsing = true; query.focus(); }
+                }
+                if root.center : Text {
+                    x: 18px;
+                    y: 17px;
+                    text: root.date;
+                    color: Skin.accent;
+                    font-size: 12px;
+                    font-weight: 700;
+                }
+                if root.center : Text {
+                    x: 18px;
+                    y: 33px;
+                    text: "Notifications";
+                    color: Skin.fg;
+                    font-size: 27px;
+                    font-weight: 800;
+                }
+                if root.center && root.has-header : Tool {
+                    x: parent.width - 120px;
+                    y: 26px;
+                    label: "Do Not Disturb";
+                    selected: root.quiet;
+                    symbol: root.quiet ? "M3 3L21 21M5 9V14L3 17H16M8 5C12 1 19 4 19 10V13M10 20Q12 22 14 20" : "M5 10C5 1 19 1 19 10V14L21 17H3L5 14Z M10 20Q12 22 14 20";
+                    clicked => { root.activate(0, root.quiet ? 0 : 1); }
+                }
+                Tool {
+                    x: root.center ? parent.width - 84px : root.narrow ? 44px : 8px;
+                    y: root.center ? 26px : 7px;
+                    label: "Refresh";
+                    symbol: "M20 10C17 0 3 3 3 12C3 21 16 24 20 15 M20 4V10H14";
+                    clicked => { root.refresh(); }
+                }
+                Tool {
+                    x: parent.width - (root.center ? 48px : 39px);
+                    y: root.center ? 26px : 7px;
+                    label: "Close";
+                    symbol: "M7 7L17 17M7 17L17 7";
+                    clicked => { root.close(); }
+                }
+            }
+            body := Pane {
+                y: bar.height;
+                height: parent.height - self.y - feedback.height;
+                extent: column.height + column.y + 24px;
+                column := VerticalLayout {
+                    x: (body.width - self.width) / 2;
+                    y: root.center ? 4px : 14px;
+                    width: min(680px, body.width - (root.center || body.width < 540px ? 36px : 54px));
+                    height: self.preferred-height;
+                    for row[i] in root.rows : Record {
+                        item: row;
+                        initial: i == 0;
+                        center: root.center;
+                        activate(index, value) => { root.activate(index, value); }
+                        reveal => { body.reveal(self.absolute-position.y, self.height); }
+                    }
+                }
+            }
+            feedback := Rectangle {
+                x: 12px;
+                y: parent.height - self.height;
+                width: parent.width - 24px;
+                height: root.message == "" ? 0px : min(parent.height / 3, status.preferred-height + 24px);
+                background: Skin.selected;
+                border-radius: 12px;
+                status := Text {
+                    width: parent.width - 24px;
+                    height: parent.height;
+                    text: root.message;
+                    color: Skin.fg;
+                    vertical-alignment: TextVerticalAlignment.center;
+                    horizontal-alignment: TextHorizontalAlignment.center;
+                    wrap: word-wrap;
+                    overflow: elide;
+                }
+            }
+        }
+        sidebar := Rectangle {
+            visible: !root.center && (!root.narrow || root.browsing);
+            x: 0px;
+            width: root.narrow ? root.width : 217px;
+            background: Skin.panel;
+            WindowMoveArea {
+                y: 0px;
+                height: 46px;
+                Text { text: "System Settings"; font-weight: 700; color: Skin.fg; }
+                if root.narrow : Tool {
+                    x: parent.width - 42px;
+                    y: 7px;
+                    label: "Back";
+                    symbol: "M7 7L17 17M7 17L17 7";
+                    clicked => { root.browsing = false; keys.focus(); }
+                }
+            }
+            Rectangle {
+                x: 10px;
+                y: 46px;
+                width: parent.width - 20px;
+                height: 35px;
+                background: Skin.fg.with-alpha(0.1);
+                border-radius: 9px;
+                border-color: Skin.accent;
+                border-width: query.focused ? 2px : 0px;
+                Glyph {
+                    x: 8px;
+                    y: 8px;
+                    ink: Skin.secondary;
+                    commands: "M10 3C19 3 19 17 10 17C1 17 1 3 10 3M15 15L21 21";
+                }
+                query := Field {
+                    x: 31px;
+                    width: parent.width - 63px;
+                    hint: "Search settings";
+                    edited(text) => { root.search(text); navigation.jump(0px); }
+                    accepted => { if (root.pages.length > 0) { root.go(root.pages[0].index); keys.focus(); } }
+                }
+                if query.text != "" : Tool {
+                    x: parent.width - 33px;
+                    y: 1px;
+                    label: "Clear search";
+                    symbol: "M7 7L17 17M7 17L17 7";
+                    clicked => { root.clear-query(); query.focus(); }
+                }
+            }
+            navigation := Pane {
+                y: 90px;
+                height: parent.height - self.y;
+                extent: root.pages.length * 54px + 8px;
+                if root.pages.length == 0 : Text {
+                    y: 20px;
+                    color: Skin.secondary;
+                    text: "No results";
+                }
+                for page[i] in root.pages : Press {
+                    x: 10px;
+                    y: 2px + 54px * i;
+                    width: sidebar.width - 20px;
+                    height: 50px;
+                    selected: root.page == page.index;
+                    adjustable: true;
+                    label: page.title;
+                    clicked => { root.go(page.index); }
+                    reveal => { navigation.reveal(self.absolute-position.y, self.height); }
+                    changed selected => {
+                        if (self.selected && root.focusing-page) {
+                            root.focusing-page = false;
+                            self.focus();
+                        }
+                    }
+                    adjust(dir) => {
+                        if (i + dir >= 0 && i + dir < root.pages.length) {
+                            root.focusing-page = !root.narrow && root.pages[i + dir].index != root.page;
+                            root.go(root.pages[i + dir].index);
+                        }
+                    }
+                    Glyph {
+                        x: 18px;
+                        y: 16px;
+                        ink: parent.selected ? Skin.accent : parent.hovered ? Skin.secondary : Skin.muted;
+                        commands: root.icons[page.index];
+                    }
+                    Text {
+                        x: 48px;
+                        text: page.title;
+                        color: Skin.fg;
+                        font-weight: parent.selected ? 700 : 400;
+                    }
+                }
+            }
+        }
+    }
+}

@@ -17,6 +17,10 @@ Full setup selects Fish as the login shell; `--skip-packages` only links configu
 
 Hover over a notification to expand it and pause its timeout. Scroll inside long messages, then move away to collapse them. Full setup builds the hover-enabled Mako for your user only. To rebuild, run `bin/install-mako-hover` followed by `systemctl --user restart mako` when no notifications are pending.
 
+The notification center shows active notifications, recent Mako history and the next four events through tomorrow from selected GNOME calendars. Choose **Connect Google Calendar**, add Google in Online Accounts, and enable Calendars. **Clear** hides earlier messages in this panel for the session without deleting Mako history. The bell toggle silences banners.
+
+Settings and Notification Center use Rust and Slint. Both start on demand and exit when closed. Full setup builds them automatically. To rebuild after an update, run `bin/install-settings`.
+
 ### Useful `setup.sh` Flags
 - `./setup.sh --skip-packages` — password-free refresh: link configs, apply the last theme (Fjord on first use), set shell and Git defaults and connect installed Tern and OMP. Skips package installation, system services, the boot greeter and development downloads.
 - `./setup.sh --skip-dev` — install Hyprland + desktop plumbing only (skip `yay`, `mise` runtimes, `oh-my-pi`, `tern`, CLI installers).
@@ -28,6 +32,7 @@ Hover over a notification to expand it and pause its timeout. Scroll inside long
 | Keys | Action |
 | :--- | :--- |
 | `Super + Return` | Open a new Tern window (falls back to Foot) |
+| `Super + N` | Toggle the notification center (also click the clock; right-click opens Calendar) |
 | `Super + B` | Chromium |
 | `Super + E` | Thunar or Neovim file browser |
 | `Super + Shift + arrows` | Move window |
