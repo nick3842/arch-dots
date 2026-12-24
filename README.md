@@ -13,6 +13,8 @@ cd ~/arch-dots
 
 Reboot when finished. ReGreet opens Hyprland after authentication. The login screen uses the Fjord wallpaper and a system copy of the selected palette. Run `~/arch-dots/bin/install-login` after a theme change to refresh that copy, or add `--restore` to return to your previous greeter. Hyprlock follows theme changes automatically.
 
+Full setup selects Fish as the login shell; `--skip-packages` only links configuration. Fish loads mise, keeps local binaries, Bun and Cargo on PATH, and uses Neovim as the editor. Run `ff` for Fastfetch. To skip the greeting, run `set -Ux ARCH_DOTS_QUIET 1` in Fish; undo with `set -eU ARCH_DOTS_QUIET`. Use `chsh -s /bin/bash` to switch back at next login.
+
 ### Useful `setup.sh` Flags
 - `./setup.sh --skip-packages` — password-free refresh: link configs, apply the last theme (Fjord on first use), set shell and Git defaults and connect installed Tern and OMP. Skips package installation, system services, the boot greeter and development downloads.
 - `./setup.sh --skip-dev` — install Hyprland + desktop plumbing only (skip `yay`, `mise` runtimes, `oh-my-pi`, `tern`, CLI installers).
@@ -32,7 +34,7 @@ Reboot when finished. ReGreet opens Hyprland after authentication. The login scr
 | `Super + Shift + V` | Search session clipboard history and copy a selection |
 | `Super + Shift + C` | Copy the color under the pointer |
 | `Super + Shift + A` | Select a region and annotate it in Swappy |
-| `Super + ,` | Settings, including clearing clipboard history |
+| `Super + ,` | System Settings (also in Rofi) |
 | `Super + Escape` | Lock, suspend, log out, restart or power off |
 | `Super + T` | Live theme picker (`theme-picker`) |
 | `Super + D` | Show desktop / return to previous workspace |
@@ -46,6 +48,8 @@ Reboot when finished. ReGreet opens Hyprland after authentication. The login scr
 | `Super + Shift + E` | Exit Hyprland |
 
 Caps Lock acts as Ctrl. Repeat starts after 250 ms at 40 keys/second. MacBook volume, display brightness, keyboard backlight, and media keys are pre-bound.
+
+Open **System Settings** and use `Ctrl + F` to search. Hyprland changes apply immediately and persist in `~/.config/hypr/preferences.conf`, separate from the checked-in defaults. Windows → Restore defaults resets layout, keyboard, trackpad and scale together. Appearance remembers a wallpaper per palette; keep the chosen image in place. Storage includes clipboard history cleanup. System → Check for system updates opens `pacman -Syu` in the terminal for review.
 
 ---
 
@@ -62,6 +66,8 @@ Or press `Super + T` to switch between Fjord, Ember, Slate and any additional th
 
 For OMP, select `arch-dots` with `omp config set theme.dark arch-dots`. In Tern, use Settings → Appearance → Follow omp. Both then use the desktop palette, including the terminal ANSI colors.
 
+Tern uses `/usr/bin/fish` for new shells unless you chose another shell in Settings → General → Shell. Existing panes keep their running programs.
+
 Chromium picks up the palette and a dimmed desktop wallpaper on new tabs after a full quit and relaunch. The local theme has no scripts or browsing permissions. If `chromium-flags.conf` already loads other extensions, that setting takes precedence.
 
 Thunar and other GTK apps use the selected palette with Papirus icons. Reopen libadwaita apps and `btop` after changing themes. Existing GTK 4 user styles and `btop` settings are preserved.
@@ -76,6 +82,7 @@ To sync another app later, add a `*.tpl` file to `config/themes/templates/` and 
 2. **Antigravity Desktop:** Download the Linux ARM64 build from `https://antigravity.google`.
 3. **Codex Desktop:** Download the Arch Linux ARM64 package from `https://chatgpt.com/download`.
 4. **Spotify (ARM64):**
-   - Full UI web app: install Chromium + ARM64 Widevine, then launch `chromium --app=https://open.spotify.com --ozone-platform=wayland`.
+   - On Aurora with the Asahi repository, install `sudo pacman -S --needed asahi-alarm/widevine`. Start Spotify from Rofi. Fully quit the app and reopen it after Chromium registers Widevine or after changing palettes. Its separate profile keeps sign-in data outside the repo, and its CSS applies only to `open.spotify.com`.
+   - In short tiles, the player stays below the scrolling library. Below 740 px wide the standard player moves transport controls to a second row.
    - Native ARM64 TUI: `sudo pacman -S ncspot` or `cargo install spotify_player`.
 5. **Email:** Launch `geary` (included; uses `gnome-keyring` for credentials). Fallbacks: `sudo pacman -S claws-mail` or `sudo pacman -S thunderbird`.

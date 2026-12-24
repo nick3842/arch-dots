@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=System Settings
+Comment=Customize the desktop and manage this MacBook
+Icon=preferences-system
+Exec=arch-settings
+Terminal=false
+Categories=Settings;DesktopSettings;
+Keywords=Hyprland;Wi-Fi;Bluetooth;Display;Keyboard;Trackpad;Battery;Themes;Volume;
+StartupWMClass=org.archdots.Settings

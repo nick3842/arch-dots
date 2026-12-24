@@ -109,7 +109,7 @@ def gtk_theme(name: str, mode: str) -> None:
     run_quiet(["gsettings", "set", interface, "gtk-theme", theme])
 
 
-def chromium_theme(name: str, colors: dict[str, str], image: Path) -> None:
+def chromium_theme(name: str, colors: dict[str, str], image: Path, image_changed: bool) -> None:
     # Chromium caches unpacked themes by directory, so give each palette its own ID.
     directory = STATE_DIR.parent / "chromium" / name
     directory.mkdir(parents=True, exist_ok=True)
@@ -151,7 +151,7 @@ def chromium_theme(name: str, colors: dict[str, str], image: Path) -> None:
     target = directory / "manifest.json"
     content = json.dumps(manifest, indent=2) + "\n"
     wallpaper = directory / "wallpaper.png"
-    if (not target.exists() or target.read_text() != content or not wallpaper.exists()
+    if (image_changed or not target.exists() or target.read_text() != content or not wallpaper.exists()
             or image.stat().st_mtime_ns > wallpaper.stat().st_mtime_ns):
         import gi
         gi.require_version("GdkPixbuf", "2.0")
@@ -195,13 +195,15 @@ def list_themes() -> list[str]:
 
 
 def main() -> None:
-    if len(sys.argv) != 2 or sys.argv[1] in ("-h", "--help", "--list"):
+    change_image = len(sys.argv) == 4 and sys.argv[2] == "--wallpaper"
+    reset_image = len(sys.argv) == 3 and sys.argv[2] == "--default-wallpaper"
+    if not (change_image or reset_image or len(sys.argv) == 2) or sys.argv[1] in ("-h", "--help", "--list"):
         available = list_themes()
         if len(sys.argv) == 2 and sys.argv[1] == "--list":
             for name in available:
                 print(name)
             sys.exit(0)
-        print("Usage: theme-set <theme-name> | --list")
+        print("Usage: theme-set <theme-name> [--wallpaper PATH | --default-wallpaper] | --list")
         if available:
             print("Available:", ", ".join(available))
         sys.exit(0 if available else 1)
@@ -211,6 +213,26 @@ def main() -> None:
     colors_file = theme_dir / "colors.toml"
     if not colors_file.exists():
         sys.exit(f"Error: {colors_file} not found")
+
+    custom = STATE_DIR.parent / "wallpapers" / theme_dir.name
+    if change_image:
+        from gi.repository import GLib
+        import gi
+        gi.require_version("GdkPixbuf", "2.0")
+        from gi.repository import GdkPixbuf
+
+        choice = Path(sys.argv[3]).resolve()
+        if not choice.is_file() or choice.suffix.lower() not in IMAGE_EXTS:
+            sys.exit("Choose a PNG, JPEG or WebP file.")
+        try:
+            GdkPixbuf.Pixbuf.new_from_file_at_scale(str(choice), 32, 32, True)
+        except GLib.Error:
+            sys.exit("Could not read that wallpaper.")
+        custom.parent.mkdir(parents=True, exist_ok=True)
+        custom.unlink(missing_ok=True)
+        custom.symlink_to(choice)
+    elif reset_image:
+        custom.unlink(missing_ok=True)
 
     mapping = build_vars(load_colors(colors_file))
     mapping.update(surface_colors(mapping))
@@ -245,11 +267,13 @@ def main() -> None:
     bg_dir = theme_dir / "backgrounds"
     images = sorted(p for p in bg_dir.glob("*") if p.suffix.lower() in IMAGE_EXTS)
     image = images[0] if images else THEMES_DIR / "fjord/backgrounds/blue-hour.png"
+    if custom.is_file():
+        image = custom.resolve()
     bg_link = STATE_DIR / "background"
     bg_link.unlink(missing_ok=True)
     bg_link.symlink_to(image)
     if shutil.which("chromium"):
-        chromium_theme(theme_dir.name, mapping, image)
+        chromium_theme(theme_dir.name, mapping, image, change_image or reset_image)
     if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
         run_quiet(["hyprctl", "hyprpaper", "wallpaper", f",{image},cover"])
 

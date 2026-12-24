@@ -60,24 +60,27 @@ if ! $SKIP_PACKAGES; then
   log "Updating system and installing core packages"
   sudo pacman -Syu --noconfirm
   sudo pacman -S --needed --noconfirm \
-    base-devel git bash-completion curl wget unzip jq python python-gobject gdk-pixbuf2 \
+    base-devel git bash-completion curl wget unzip jq python python-gobject gdk-pixbuf2 gtk4 libadwaita \
     hyprland xdg-desktop-portal-hyprland xdg-desktop-portal-gtk \
     hyprpolkitagent hyprlock hypridle hyprpaper \
     greetd greetd-tuigreet greetd-regreet sway \
     waybar mako foot chromium thunar xorg-xwayland xdg-utils power-profiles-daemon \
     wl-clipboard grim slurp \
-    brightnessctl playerctl pamixer pavucontrol \
+    brightnessctl playerctl pamixer pavucontrol wireplumber networkmanager \
     bluez bluez-utils gnome-keyring libsecret \
-    neovim ripgrep fd fzf btop geary \
+    neovim ripgrep fd fzf btop geary fish fastfetch \
     ttf-jetbrains-mono-nerd noto-fonts noto-fonts-emoji
   "$REPO_DIR/bin/install-desktop"
 fi
 
 # 2. Link scripts and dotfiles
 log "Linking bin scripts and ~/.config files"
-for tool in theme-set theme-picker desktop-menu; do
+for tool in theme-set theme-picker desktop-menu spotify-web; do
   link_path "$REPO_DIR/bin/$tool" "$HOME/.local/bin/$tool"
 done
+link_path "$REPO_DIR/config/settings/arch-settings" "$HOME/.local/bin/arch-settings"
+link_path "$REPO_DIR/config/settings/org.archdots.Settings.desktop" "$HOME/.local/share/applications/org.archdots.Settings.desktop"
+link_path "$REPO_DIR/config/spotify/spotify-web.desktop" "$HOME/.local/share/applications/spotify-web.desktop"
 link_path "$REPO_DIR/config/systemd/user/desktop-clipboard.service" "$HOME/.config/systemd/user/desktop-clipboard.service"
 link_path "$REPO_DIR/config/xdg-terminals.list" "$HOME/.config/xdg-terminals.list"
 link_path "$REPO_DIR/config/xdg-desktop-portal/hyprland-portals.conf" "$HOME/.config/xdg-desktop-portal/hyprland-portals.conf"
@@ -113,7 +116,9 @@ if [[ ! -e "$HOME/.config/gtk-4.0/gtk.css" && ! -L "$HOME/.config/gtk-4.0/gtk.cs
 fi
 
 # 3. Keep local shell customizations and Git identity outside this repository.
-log "Configuring interactive Bash and Git defaults"
+link_path "$REPO_DIR/config/fish/arch-dots.fish" "$HOME/.config/fish/conf.d/arch-dots.fish"
+link_path "$HOME/.local/state/themes/current/fastfetch.jsonc" "$HOME/.config/fastfetch/config.jsonc"
+log "Configuring Fish, Bash and Git defaults"
 export PATH="$HOME/.local/bin:$HOME/.bun/bin:$PATH"
 link_path "$REPO_DIR/config/bash/interactive.bash" "$HOME/.config/bash/arch-dots.bash"
 ensure_line 'source "$HOME/.config/bash/arch-dots.bash"' "$HOME/.bashrc"
@@ -140,6 +145,9 @@ if ! $SKIP_PACKAGES; then
   "$REPO_DIR/bin/install-login"
   sudo systemctl enable greetd bluetooth NetworkManager
   sudo systemctl start bluetooth NetworkManager || true
+  if [[ $(getent passwd "$(id -un)" | cut -d: -f7) != */fish ]]; then
+    sudo chsh -s /usr/bin/fish "$(id -un)"
+  fi
 fi
 
 # 6. Dev & AI tooling (mise runtimes, oh-my-pi, tern, Antigravity CLI, Codex CLI, yay)
@@ -184,6 +192,19 @@ if ! $SKIP_DEV; then
   fi
 fi
 
+# Tern can keep a session daemon across a login-shell change. Select Fish
+# directly for new shells, without overwriting an explicit local preference.
+if command -v fish >/dev/null && command -v tern >/dev/null; then
+  settings="${TERN_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/tern}/settings.json"
+  mkdir -p "$(dirname "$settings")"
+  if [[ ! -e "$settings" ]]; then
+    printf '%s\n' '{"shell":"/usr/bin/fish"}' > "$settings"
+  elif jq -e 'type == "object" and .shell == null' "$settings" >/dev/null; then
+    updated=$(jq '.shell = "/usr/bin/fish"' "$settings")
+    printf '%s\n' "$updated" > "$settings"
+  fi
+fi
+
 # Derive associations from the installed Tern version, not a copy of mimeapps.list.
 tern_entry="$HOME/.local/share/applications/so.stencil.tern.open.desktop"
 if [[ -f "$tern_entry" ]]; then
@@ -209,7 +230,7 @@ Next steps:
      - Antigravity Desktop: https://antigravity.google
      - Codex Desktop:       https://chatgpt.com/download
   3. Spotify (ARM64):
-     - Chromium + ARM64 Widevine: chromium --app=https://open.spotify.com --ozone-platform=wayland
+     - Install ARM64 Widevine, then launch Spotify from Rofi. Fully quit and reopen it after component registration.
      - Or native TUI: sudo pacman -S ncspot
   4. Reboot into Hyprland: sudo reboot
 EOF

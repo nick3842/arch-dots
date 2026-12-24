@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Keep the extension separate from both the profile and other rendered templates.
+themes="$HOME/.local/state/themes"
+extension="$themes/spotify-web"
+install -Dm644 -C "$themes/current/spotify.css" "$extension/spotify.css"
+cat > "$extension/manifest.json" <<'EOF'
+{
+  "manifest_version": 3,
+  "name": "Arch Dots Spotify palette",
+  "version": "1.0",
+  "content_scripts": [{
+    "matches": ["https://open.spotify.com/*"],
+    "css": ["spotify.css"],
+    "run_at": "document_start"
+  }]
+}
+EOF
+
+exec chromium --user-data-dir="$HOME/.local/share/spotify-web" \
+  --no-first-run --no-default-browser-check --load-extension="$extension" \
+  --app=https://open.spotify.com/

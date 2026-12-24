@@ -1,0 +1,439 @@
+#!/usr/bin/python3
+"""Desktop controls for arch-dots. The services, not the UI, own their settings."""
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import tomllib
+
+import gi
+gi.require_version('Gtk', '4.0')
+gi.require_version('Adw', '1')
+from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk
+
+import hyprprefs
+
+HOME = Path.home()
+STATE = HOME / '.local/state/themes/current'
+THEMES = HOME / '.config/themes'
+BATTERY = Path('/sys/class/power_supply/macsmc-battery')
+PAGES = [
+    ('Appearance', 'preferences-desktop-appearance', 'theme palette colors wallpaper background fonts'),
+    ('Displays', 'video-display', 'brightness resolution scaling screen monitor'),
+    ('Windows', 'view-grid', 'layout borders gaps rounding animations hyprland reset'),
+    ('Keyboard', 'input-keyboard', 'caps lock ctrl repeat rate delay backlight'),
+    ('Trackpad', 'input-touchpad', 'touchpad mouse tap click scroll gestures'),
+    ('Shortcuts', 'preferences-desktop-keyboard-shortcuts', 'keybinds hotkeys super command'),
+    ('Connections', 'network-wireless', 'wifi wi-fi internet network bluetooth devices'),
+    ('Sound', 'audio-speakers', 'volume audio microphone mute input output mixer'),
+    ('Battery', 'battery', 'power profile energy saver charging cycles'),
+    ('Storage', 'drive-harddisk', 'files thunar drives disks backups clipboard history removable media'),
+    ('System', 'computer', 'about software updates kernel hardware memory arch linux'),
+]
+
+
+def run(*args):
+    return subprocess.run(args, check=True, capture_output=True, text=True, timeout=5,
+                          env={**os.environ, 'LC_ALL': 'C'}).stdout.strip()
+
+
+def label(text, *classes):
+    return Gtk.Label(label=text, xalign=0, css_classes=list(classes))
+
+
+class Settings(Adw.Application):
+    def __init__(self):
+        super().__init__(application_id='org.archdots.Settings')
+        self.pending = {}
+        self.page = 'Appearance'
+
+    def do_activate(self):
+        if self.get_active_window():
+            self.win.present()
+            return
+        self.win = Adw.ApplicationWindow(application=self, title='System Settings',
+                                         default_width=900, default_height=660)
+        self.win.set_size_request(360, 340)
+        self.toast = Adw.ToastOverlay()
+        self.win.set_content(self.toast)
+        self.split = Adw.OverlaySplitView(min_sidebar_width=208, max_sidebar_width=232,
+                                         sidebar_width_fraction=0.26, pin_sidebar=True)
+        self.split.set_sidebar_width_unit(Adw.LengthUnit.PX)
+        self.toast.set_child(self.split)
+        bp = Adw.Breakpoint.new(Adw.BreakpointCondition.parse('max-width: 700px'))
+        bp.add_setter(self.split, 'collapsed', True)
+        self.win.add_breakpoint(bp)
+        sidebar = Adw.ToolbarView()
+        self.split.set_sidebar(sidebar)
+        header = Adw.HeaderBar(title_widget=Adw.WindowTitle(title='System Settings'))
+        header.set_show_end_title_buttons(False)
+        sidebar.add_top_bar(header)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10,
+                      margin_start=10, margin_end=10, margin_bottom=12)
+        sidebar.set_content(box)
+        self.search = Gtk.SearchEntry(placeholder_text='Search settings', search_delay=70)
+        self.search.connect('search-changed', self.filter)
+        self.search.connect('activate', self.choose_first)
+        self.search.connect('stop-search', lambda *_: self.search.set_text(''))
+        box.append(self.search)
+        self.nav = Gtk.ListBox(css_classes=['navigation-sidebar'])
+        scroll = Gtk.ScrolledWindow(child=self.nav, vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
+        box.append(scroll)
+        self.rows = []
+        for name, icon, terms in PAGES:
+            row = Adw.ActionRow(title=name, activatable=True, css_classes=['nav-item'])
+            row.add_prefix(Gtk.Image.new_from_icon_name(icon + '-symbolic'))
+            self.nav.append(row)
+            self.rows.append((row, f'{name} {terms}'.casefold()))
+        self.nav.set_placeholder(label('No matching settings', 'dim-label'))
+        self.nav.connect('row-activated', self.navigate)
+        self.nav.select_row(self.rows[0][0])
+        self.body = Adw.ToolbarView()
+        self.split.set_content(self.body)
+        self.title = Adw.WindowTitle(title=self.page)
+        top = Adw.HeaderBar(title_widget=self.title)
+        menu = Gtk.Button(icon_name='sidebar-show-symbolic', tooltip_text='Show settings')
+        menu.connect('clicked', lambda *_: self.split.set_show_sidebar(True))
+        self.split.bind_property('collapsed', menu, 'visible', GObject.BindingFlags.SYNC_CREATE)
+        top.pack_start(menu)
+        refresh = Gtk.Button(icon_name='view-refresh-symbolic', tooltip_text='Refresh')
+        refresh.connect('clicked', lambda *_: self.show_page())
+        top.pack_start(refresh)
+        self.body.add_top_bar(top)
+        self.styles = Gtk.CssProvider()
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), self.styles,
+                                                  Gtk.STYLE_PROVIDER_PRIORITY_USER + 1)
+        self.monitor = Gio.File.new_for_path(str(STATE / 'settings.css')).monitor_file(Gio.FileMonitorFlags.NONE, None)
+        self.monitor.connect('changed', self.restyle)
+        self.styles.load_from_path(str(STATE / 'settings.css'))
+        self.win.connect('close-request', self.close)
+        keys = Gtk.EventControllerKey()
+        keys.connect('key-pressed', self.key)
+        self.win.add_controller(keys)
+        self.show_page()
+        self.win.present()
+
+    def close(self, *_):
+        self.monitor.cancel()
+        Gtk.StyleContext.remove_provider_for_display(Gdk.Display.get_default(), self.styles)
+        self.flush()
+        return False
+
+    def key(self, controller, key, code, state):
+        if key == Gdk.KEY_f and state & Gdk.ModifierType.CONTROL_MASK:
+            self.split.set_show_sidebar(True)
+            self.search.grab_focus()
+            return True
+        return False
+
+    def restyle(self, monitor, file, other, event):
+        if event == Gio.FileMonitorEvent.CHANGES_DONE_HINT:
+            self.styles.load_from_path(file.get_path())
+            if self.page == 'Appearance':
+                self.show_page()
+
+    def filter(self, entry):
+        terms = entry.get_text().casefold().split()
+        for row, text in self.rows:
+            row.set_visible(all(t in text for t in terms))
+
+    def choose_first(self, *_):
+        for row, _ in self.rows:
+            if row.get_visible():
+                self.nav.select_row(row)
+                self.navigate(self.nav, row)
+                break
+
+    def navigate(self, nav, row):
+        self.page = row.get_title()
+        if self.split.get_collapsed():
+            self.split.set_show_sidebar(False)
+        self.show_page()
+
+    def show_page(self):
+        self.flush()
+        self.title.set_title(self.page)
+        self.column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=22,
+                              margin_top=14, margin_bottom=28, margin_start=18, margin_end=18)
+        clamp = Adw.Clamp(maximum_size=680, tightening_threshold=540, child=self.column)
+        self.body.set_content(Gtk.ScrolledWindow(child=clamp, hscrollbar_policy=Gtk.PolicyType.NEVER))
+        try:
+            getattr(self, self.page.lower())()
+        except (OSError, subprocess.SubprocessError, RuntimeError, ValueError) as exc:
+            self.column.append(Adw.StatusPage(title='Could not read settings', description=GLib.markup_escape_text(str(exc)),
+                                              icon_name='dialog-warning-symbolic'))
+
+    def notify(self, text):
+        self.toast.add_toast(Adw.Toast(title=GLib.markup_escape_text(text)))
+
+    def change(self, fn, *args):
+        try:
+            fn(*args)
+        except (OSError, subprocess.SubprocessError, RuntimeError, ValueError) as exc:
+            self.notify((getattr(exc, 'stderr', '') or str(exc)).strip()[:200])
+            GLib.idle_add(self.show_page)
+
+    def launch(self, *args):
+        self.change(subprocess.Popen, args)
+
+    def defer(self, key, fn, *args):
+        if key in self.pending:
+            GLib.source_remove(self.pending[key][0])
+        def apply():
+            self.pending.pop(key)
+            self.change(fn, *args)
+            return False
+        self.pending[key] = (GLib.timeout_add(200, apply), apply)
+
+    def flush(self):
+        for handle, apply in list(self.pending.values()):
+            GLib.source_remove(handle)
+            apply()
+
+    def group(self, title, description=''):
+        self.section = Adw.PreferencesGroup(title=title, description=description)
+        self.column.append(self.section)
+
+    def row(self, title, value='', subtitle='', action=None):
+        row = Adw.ActionRow(title=title, subtitle=subtitle, use_markup=False)
+        if isinstance(value, str):
+            if value:
+                row.add_suffix(label(value, 'dim-label'))
+        else:
+            row.add_suffix(value)
+        if action:
+            row.add_suffix(Gtk.Image.new_from_icon_name('go-next-symbolic'))
+            row.set_activatable(True)
+            row.connect('activated', lambda *_: self.change(action))
+        self.section.add(row)
+        return row
+
+    def link(self, title, *command, subtitle=''):
+        self.row(title, subtitle=subtitle, action=lambda: self.launch(*command))
+
+    def switch(self, title, value, action, subtitle=''):
+        widget = Adw.SwitchRow(title=title, subtitle=subtitle, active=value)
+        widget.connect('notify::active', lambda w, _: self.change(action, w.get_active()))
+        self.section.add(widget)
+
+    def slider(self, title, value, low, high, step, action, unit=''):
+        scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, low, high, step)
+        scale.set_round_digits(1 if step < 1 else 0)
+        scale.set_value(value)
+        scale.set_hexpand(True)
+        scale.set_size_request(110, -1)
+        readout = label(f'{value:g}{unit}', 'numeric')
+        readout.set_width_chars(7)
+        readout.set_xalign(1)
+        row = self.row(title, scale)
+        row.add_suffix(readout)
+        def moved(widget):
+            current = round(widget.get_value(), 1) if step < 1 else round(widget.get_value())
+            readout.set_text(f'{current:g}{unit}')
+            self.defer(title, action, current)
+        scale.connect('value-changed', moved)
+
+    def choice(self, title, items, current, action):
+        keys = list(items)
+        combo = Adw.ComboRow(title=title, model=Gtk.StringList.new(list(items.values())), selected=keys.index(current))
+        combo.connect('notify::selected', lambda w, _: self.change(action, keys[w.get_selected()]))
+        self.section.add(combo)
+
+    def confirm(self, title, message, accept, fn):
+        dialog = Adw.AlertDialog(heading=title, body=message)
+        dialog.add_response('cancel', 'Cancel')
+        dialog.add_response('yes', accept)
+        dialog.set_response_appearance('yes', Adw.ResponseAppearance.DESTRUCTIVE)
+        dialog.set_close_response('cancel')
+        dialog.connect('response', lambda _, answer: self.change(fn) if answer == 'yes' else None)
+        dialog.present(self.win)
+
+    def theme(self, name, *args):
+        self.win.set_sensitive(False)
+        def done(proc, result):
+            self.win.set_sensitive(True)
+            try:
+                _, _, error = proc.communicate_utf8_finish(result)
+                if not proc.get_successful():
+                    self.notify(error.strip().splitlines()[-1])
+            except GLib.Error as exc:
+                self.notify(str(exc))
+            self.show_page()
+        proc = Gio.Subprocess.new([str(HOME / '.local/bin/theme-set'), name, *args], Gio.SubprocessFlags.STDERR_PIPE)
+        proc.communicate_utf8_async(None, None, done)
+
+    def wallpaper(self, name):
+        def selected(dialog, result):
+            try:
+                file = dialog.open_finish(result)
+                if file.get_path():
+                    self.theme(name, '--wallpaper', file.get_path())
+            except GLib.Error as exc:
+                if not exc.matches(Gtk.dialog_error_quark(), Gtk.DialogError.DISMISSED):
+                    self.notify(str(exc))
+        images = Gtk.FileFilter(name='Wallpaper')
+        for ext in ('png', 'jpeg', 'jpg', 'webp'):
+            images.add_suffix(ext)
+        dialog = Gtk.FileDialog(title='Choose wallpaper', default_filter=images)
+        dialog.open(self.win, None, selected)
+
+    def appearance(self):
+        current = (STATE / 'name').read_text().strip()
+        hero = Gtk.Overlay(css_classes=['preview'], overflow=Gtk.Overflow.HIDDEN)
+        hero.set_size_request(-1, 150)
+        art = Gtk.Picture.new_for_filename(str(STATE / 'background'))
+        art.set_content_fit(Gtk.ContentFit.COVER)
+        hero.add_overlay(art)
+        hero.add_overlay(Gtk.Box(css_classes=['shade']))
+        caption = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.END, margin_start=20, margin_bottom=17)
+        caption.append(label('CURRENT THEME', 'caption-heading'))
+        caption.append(label(current.title(), 'title-1'))
+        hero.add_overlay(caption)
+        self.column.append(hero)
+        self.group('Color palette', 'Chromium and Spotify pick up changes on relaunch.')
+        for path in sorted(THEMES.glob('*/colors.toml')):
+            name = path.parent.name
+            colors = tomllib.loads(path.read_text())
+            dots = Gtk.Box(spacing=4, valign=Gtk.Align.CENTER)
+            for key in ('accent', 'color4', 'color5', 'color2', 'color3'):
+                color = colors.get(key, '')
+                if re.fullmatch('#[a-fA-F0-9]{6}', color):
+                    dots.append(Gtk.Label(use_markup=True, label=f'<span foreground="{color}" size="large">●</span>'))
+            row = self.row(name.title(), dots, action=lambda n=name: self.theme(n))
+            row.add_prefix(Gtk.Image.new_from_icon_name('object-select-symbolic' if name == current else 'preferences-desktop-appearance-symbolic'))
+            if name == current:
+                row.add_css_class('picked')
+        self.group('Personalization')
+        self.row('Wallpaper', subtitle=(STATE / 'background').resolve().name, action=lambda: self.wallpaper(current))
+        if (STATE.parent / 'wallpapers' / current).is_symlink():
+            self.row('Use default wallpaper', action=lambda: self.theme(current, '--default-wallpaper'))
+        self.link('Fonts', 'font-manager')
+
+    def brightness(self, device, title, minimum):
+        level = int(run('brightnessctl', '-d', device, '-m').split(',')[3].rstrip('%'))
+        self.slider(title, level, minimum, 100, 1, lambda v: run('brightnessctl', '-d', device, 'set', f'{v}%'), '%')
+
+    def displays(self):
+        monitors = json.loads(run('hyprctl', '-j', 'monitors'))
+        for monitor in monitors:
+            internal = monitor['name'] == 'eDP-1'
+            self.group('Built-in display' if internal else GLib.markup_escape_text(monitor['name']))
+            self.row('Resolution', f"{monitor['width']} × {monitor['height']}")
+            self.row('Refresh rate', f"{monitor['refreshRate']:.2f} Hz")
+            if internal:
+                self.brightness('apple-panel-bl', 'Brightness', 2)
+                self.choice('Scale', {1: '100%', 2: '200% (default)'}, hyprprefs.read()['scale'],
+                            lambda v: hyprprefs.set_value('scale', v))
+            else:
+                self.row('Scale', f"{monitor['scale']:.0%}")
+
+    def windows(self):
+        prefs = hyprprefs.read()
+        self.group('Layout')
+        for name, key in [('Inner gaps', 'gaps_in'), ('Outer gaps', 'gaps_out'), ('Corner radius', 'rounding')]:
+            self.slider(name, prefs[key], 0, 50, 1, lambda v, k=key: hyprprefs.set_value(k, v), ' px')
+        self.switch('Animations', prefs['animations'], lambda v: hyprprefs.set_value('animations', v))
+        self.group('Hyprland preferences')
+        def reset():
+            hyprprefs.reset()
+            self.show_page()
+        self.row('Restore defaults', subtitle='Layout, scale, keyboard and trackpad', action=lambda: self.confirm(
+            'Restore Hyprland defaults?', 'This resets all four groups. Themes and system services are unaffected.', 'Reset', reset))
+
+    def keyboard(self):
+        prefs = hyprprefs.read()
+        self.group('Typing')
+        self.switch('Caps Lock as Control', prefs['caps_ctrl'], lambda v: hyprprefs.set_value('caps_ctrl', v))
+        self.slider('Repeat delay', prefs['repeat_delay'], 100, 1000, 10, lambda v: hyprprefs.set_value('repeat_delay', v), ' ms')
+        self.slider('Repeat rate', prefs['repeat_rate'], 1, 100, 1, lambda v: hyprprefs.set_value('repeat_rate', v), ' Hz')
+        self.section.add(Adw.EntryRow(title='Test key repeat here'))
+        self.group('Lighting')
+        self.brightness('kbd_backlight', 'Keyboard backlight', 0)
+
+    def trackpad(self):
+        prefs = hyprprefs.read()
+        self.group('Point and scroll')
+        self.switch('Natural scrolling', prefs['natural_scroll'], lambda v: hyprprefs.set_value('natural_scroll', v))
+        self.switch('Tap to click', prefs['tap_to_click'], lambda v: hyprprefs.set_value('tap_to_click', v))
+        self.slider('Scroll speed', prefs['scroll_factor'], 0.1, 3, 0.1, lambda v: hyprprefs.set_value('scroll_factor', v), '×')
+        self.group('Gestures')
+        self.row('Switch workspaces', subtitle='Swipe horizontally with three fingers')
+
+    def shortcuts(self):
+        self.group('Active shortcuts', 'Super is the Command key on this MacBook.')
+        for item in json.loads(run('hyprctl', '-j', 'binds')):
+            if not item['description'] or not item['modmask'] & 64:
+                continue
+            key = {'comma': ',', 'space': 'Space'}.get(item['key'], item['key'])
+            self.row(item['description'], label(('Super + Shift + ' if item['modmask'] & 1 else 'Super + ') + key, 'keycap'))
+
+    def connections(self):
+        self.group('Network')
+        self.switch('Wi-Fi', run('nmcli', 'radio', 'wifi') == 'enabled',
+                    lambda v: run('nmcli', 'radio', 'wifi', 'on' if v else 'off'))
+        self.link('Join a network', 'tern' if shutil.which('tern') else 'foot', '-e', 'nmtui', 'connect')
+        self.link('Manage connections', 'nm-connection-editor')
+        self.group('Bluetooth')
+        info = run('bluetoothctl', 'show')
+        self.switch('Bluetooth', 'Powered: yes' in info, lambda v: run('bluetoothctl', 'power', 'on' if v else 'off'))
+        self.link('Pair and manage devices', 'blueman-manager')
+
+    def sound(self):
+        for title, device in [('Output', '@DEFAULT_AUDIO_SINK@'), ('Microphone', '@DEFAULT_AUDIO_SOURCE@')]:
+            self.group(title)
+            info = run('wpctl', 'get-volume', device)
+            self.slider(title + ' level', round(100 * float(info.split()[1])), 0, 100, 1,
+                        lambda v, d=device: run('wpctl', 'set-volume', d, f'{v}%'), '%')
+            self.switch('Mute', '[MUTED]' in info, lambda v, d=device: run('wpctl', 'set-mute', d, str(int(v))))
+        self.group('Devices')
+        self.link('Audio mixer and routing', 'pavucontrol')
+
+    def battery(self):
+        def get(key):
+            return (BATTERY / key).read_text().strip()
+        self.group('Battery')
+        self.row(get('status'), get('capacity') + '%')
+        self.section.add(Gtk.LevelBar(value=int(get('capacity')) / 100, margin_start=16, margin_end=16, margin_bottom=14))
+        self.row('Maximum capacity', f"{int(get('charge_full')) / int(get('charge_full_design')):.0%}")
+        self.row('Cycle count', get('cycle_count'))
+        self.group('Energy')
+        profiles = re.findall(r'^[ *]*([a-z-]+):$', run('powerprofilesctl', 'list'), re.M)
+        self.choice('Power profile', {k: k.replace('-', ' ').title() for k in profiles}, run('powerprofilesctl', 'get'),
+                    lambda v: run('powerprofilesctl', 'set', v))
+
+    def storage(self):
+        total, _, free = shutil.disk_usage(HOME)
+        self.group('Home volume')
+        self.row('Available', f'{free / 2**30:.1f} of {total / 2**30:.1f} GiB')
+        self.link('Disks', 'gnome-disks')
+        self.link('Backups', 'pika-backup')
+        self.group('Files')
+        self.link('File manager preferences', 'thunar-settings')
+        self.link('Removable media', 'thunar-volman-settings')
+        def wipe():
+            db = Path(os.environ['XDG_RUNTIME_DIR']) / 'desktop-clipboard/history'
+            if db.exists():
+                run('cliphist', '-db-path', str(db), 'wipe')
+            self.notify('Clipboard history cleared')
+        self.row('Clear clipboard history', action=lambda: self.confirm('Clear clipboard history?',
+                 'All saved clipboard entries in this session will be deleted.', 'Clear', wipe))
+
+    def system(self):
+        self.group('About this Mac')
+        self.row(Path('/proc/device-tree/model').read_text().strip('\0'), subtitle=platform.freedesktop_os_release()['PRETTY_NAME'])
+        self.row('Memory', f"{os.sysconf('SC_PHYS_PAGES') * os.sysconf('SC_PAGE_SIZE') / 2**30:.1f} GiB")
+        self.row('Kernel', platform.release())
+        self.row('Hyprland', json.loads(run('hyprctl', '-j', 'version'))['version'])
+        self.group('Software', 'Review updates and approve installation in the terminal.')
+        self.link('Check for system updates', 'tern' if shutil.which('tern') else 'foot', '-e', 'sudo', 'pacman', '-Syu')
+        self.link('System monitor', 'tern' if shutil.which('tern') else 'foot', '-e', 'btop')
+        self.link('System details', 'tern' if shutil.which('tern') else 'foot', '-e', 'fish', '-c',
+                  'fastfetch; read -P \"Press Enter to close\"')
+
+
+if __name__ == '__main__':
+    sys.exit(Settings().run(sys.argv))

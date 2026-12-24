@@ -6,7 +6,27 @@ if not (':' .. path .. ':'):find(':' .. bin .. ':', 1, true) then
 end
 hl.env('XCURSOR_SIZE', '24')
 hl.env('HYPRCURSOR_SIZE', '24')
+-- Settings writes numeric key=value pairs, never executable Lua.
+local config = os.getenv('XDG_CONFIG_HOME')
+if not config or config == '' then config = home .. '/.config' end
+local prefs = {}
+local file = io.open(config .. '/hypr/preferences.conf', 'r')
+if file then
+    for line in file:lines() do
+        local key, value = line:match('^([a-z_]+)=([0-9.]+)$')
+        if key then prefs[key] = tonumber(value) end
+    end
+    file:close()
+end
+local function number(key, default, low, high)
+    local value = prefs[key]
+    if value and value >= low and value <= high and (key == 'scroll_factor' or value % 1 == 0) then
+        return value
+    end
+    return default
+end
 hl.monitor({ output = '', mode = 'preferred', position = 'auto', scale = 2 })
+hl.monitor({ output = 'eDP-1', mode = 'preferred', position = 'auto', scale = number('scale', 2, 1, 2) })
 
 -- Read the same generated rgb values as hyprlock, without executing theme code.
 local colors = {}
@@ -16,21 +36,25 @@ for line in io.lines(home .. '/.local/state/themes/current/hyprlock.conf') do
 end
 hl.config({
     general = {
-        gaps_in = 6, gaps_out = 12, border_size = 2, resize_on_border = true,
+        gaps_in = number('gaps_in', 6, 0, 50), gaps_out = number('gaps_out', 12, 0, 50),
+        border_size = 2, resize_on_border = true,
         col = { active_border = colors.accent, inactive_border = colors.muted },
     },
     misc = { disable_hyprland_logo = true, background_color = colors.bg },
     decoration = {
-        rounding = 14,
+        rounding = number('rounding', 14, 0, 50),
         shadow = { enabled = true, range = 22, render_power = 3, color = 0x66040b16 },
         blur = { enabled = true, size = 4, passes = 2 },
     },
     dwindle = { preserve_split = true },
+    animations = { enabled = prefs.animations ~= 0 },
     input = {
-        kb_layout = 'us', kb_options = 'ctrl:nocaps',
-        repeat_delay = 250, repeat_rate = 40,
+        kb_layout = 'us', kb_options = prefs.caps_ctrl ~= 0 and 'ctrl:nocaps' or '',
+        repeat_delay = number('repeat_delay', 250, 100, 1000),
+        repeat_rate = number('repeat_rate', 40, 1, 100),
         touchpad = {
-            natural_scroll = true, tap_to_click = true, scroll_factor = 0.6,
+            natural_scroll = prefs.natural_scroll ~= 0, tap_to_click = prefs.tap_to_click ~= 0,
+            scroll_factor = number('scroll_factor', 0.6, 0.1, 3),
         },
     },
 })
@@ -57,18 +81,18 @@ hl.on('hyprland.start', function()
 end)
 
 local d = hl.dsp
-local function bind(key, action)
-    hl.bind('SUPER + ' .. key, action)
+local function bind(key, description, action)
+    hl.bind('SUPER + ' .. key, action, { description = description })
 end
-bind('Return', d.exec_cmd('if command -v tern >/dev/null; then exec tern; else exec foot; fi'))
-bind('SHIFT + Return', d.exec_cmd('foot'))
-bind('Space', d.exec_cmd('rofi -show drun'))
-bind('SHIFT + V', d.exec_cmd('desktop-menu clipboard'))
-bind('SHIFT + C', d.exec_cmd('hyprpicker -a -n'))
-bind('SHIFT + A', d.exec_cmd('desktop-menu annotate'))
-bind('comma', d.exec_cmd('desktop-menu settings'))
-bind('Escape', d.exec_cmd('desktop-menu power'))
-bind('T', d.exec_cmd('theme-picker'))
+bind('Return', 'Open Tern or Foot', d.exec_cmd('if command -v tern >/dev/null; then exec tern; else exec foot; fi'))
+bind('SHIFT + Return', 'Open Foot terminal', d.exec_cmd('foot'))
+bind('Space', 'Launch an application', d.exec_cmd('rofi -show drun'))
+bind('SHIFT + V', 'Open clipboard history', d.exec_cmd('desktop-menu clipboard'))
+bind('SHIFT + C', 'Pick a color', d.exec_cmd('hyprpicker -a -n'))
+bind('SHIFT + A', 'Annotate a screenshot', d.exec_cmd('desktop-menu annotate'))
+bind('comma', 'Open settings', d.exec_cmd('desktop-menu settings'))
+bind('Escape', 'Open power menu', d.exec_cmd('desktop-menu power'))
+bind('T', 'Choose a theme', d.exec_cmd('theme-picker'))
 -- A temporary workspace leaves tiling, fullscreen and focus history intact.
 function toggle_desktop()
     local current = hl.get_active_workspace()
@@ -80,27 +104,27 @@ function toggle_desktop()
     while hl.get_workspace('name:desktop' .. i) do i = i + 1 end
     hl.dispatch(d.focus({ workspace = 'name:desktop' .. i }))
 end
-bind('D', toggle_desktop)
-bind('B', d.exec_cmd('chromium'))
-bind('E', d.exec_cmd('if command -v thunar >/dev/null; then exec thunar; else exec foot nvim "$HOME"; fi'))
-bind('Q', d.window.close())
-bind('F', d.window.fullscreen({ action = 'toggle', mode = 'maximized' }))
-bind('V', d.window.float({ action = 'toggle' }))
-bind('SHIFT + L', d.exec_cmd('pidof hyprlock || hyprlock'))
-bind('SHIFT + E', d.exit())
-bind('SHIFT + S', d.exec_cmd('area=$(slurp) && grim -g "$area" - | wl-copy --type image/png'))
+bind('D', 'Show or hide the desktop', toggle_desktop)
+bind('B', 'Open Chromium', d.exec_cmd('chromium'))
+bind('E', 'Browse files', d.exec_cmd('if command -v thunar >/dev/null; then exec thunar; else exec foot nvim "$HOME"; fi'))
+bind('Q', 'Close window', d.window.close())
+bind('F', 'Toggle maximized window', d.window.fullscreen({ action = 'toggle', mode = 'maximized' }))
+bind('V', 'Toggle floating window', d.window.float({ action = 'toggle' }))
+bind('SHIFT + L', 'Lock screen', d.exec_cmd('pidof hyprlock || hyprlock'))
+bind('SHIFT + E', 'Log out', d.exit())
+bind('SHIFT + S', 'Copy a screen region', d.exec_cmd('area=$(slurp) && grim -g "$area" - | wl-copy --type image/png'))
 for _, pair in ipairs({{'H','left'}, {'J','down'}, {'K','up'}, {'L','right'}}) do
     local key, direction = pair[1], pair[2]
-    bind(key, d.focus({ direction = direction }))
-    bind(direction, d.focus({ direction = direction }))
-    bind('SHIFT + ' .. direction, d.window.move({ direction = direction }))
+    bind(key, 'Focus window ' .. direction, d.focus({ direction = direction }))
+    bind(direction, 'Focus window ' .. direction, d.focus({ direction = direction }))
+    bind('SHIFT + ' .. direction, 'Move window ' .. direction, d.window.move({ direction = direction }))
 end
 for i = 1, 10 do
-    bind(i % 10, d.focus({ workspace = i }))
-    bind('SHIFT + ' .. (i % 10), d.window.move({ workspace = i }))
+    bind(i % 10, 'Switch to workspace ' .. i, d.focus({ workspace = i }))
+    bind('SHIFT + ' .. (i % 10), 'Move window to workspace ' .. i, d.window.move({ workspace = i }))
 end
-hl.bind('SUPER + mouse:272', d.window.drag(), { mouse = true })
-hl.bind('SUPER + mouse:273', d.window.resize(), { mouse = true })
+hl.bind('SUPER + mouse:272', d.window.drag(), { mouse = true, description = 'Drag window' })
+hl.bind('SUPER + mouse:273', d.window.resize(), { mouse = true, description = 'Resize window' })
 
 local function hardware(key, command, repeatable)
     hl.bind('XF86' .. key, d.exec_cmd(command), { locked = true, repeating = repeatable or false })

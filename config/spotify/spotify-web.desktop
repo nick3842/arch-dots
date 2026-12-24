@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Spotify
+Comment=Listen with the Spotify Web Player
+Exec=spotify-web
+Icon=spotify-web
+Terminal=false
+Categories=AudioVideo;Audio;Music;Player;
+StartupWMClass=chrome-open.spotify.com__-Default
