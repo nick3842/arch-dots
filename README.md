@@ -15,6 +15,8 @@ Reboot when finished. ReGreet opens Hyprland after authentication. The login scr
 
 Full setup selects Fish as the login shell; `--skip-packages` only links configuration. Fish loads mise, keeps local binaries, Bun and Cargo on PATH, and uses Neovim as the editor. Run `ff` for Fastfetch. To skip the greeting, run `set -Ux ARCH_DOTS_QUIET 1` in Fish; undo with `set -eU ARCH_DOTS_QUIET`. Use `chsh -s /bin/bash` to switch back at next login.
 
+Hover over a notification to expand it and pause its timeout. Scroll inside long messages, then move away to collapse them. Full setup builds the hover-enabled Mako for your user only. To rebuild, run `bin/install-mako-hover` followed by `systemctl --user restart mako` when no notifications are pending.
+
 ### Useful `setup.sh` Flags
 - `./setup.sh --skip-packages` — password-free refresh: link configs, apply the last theme (Fjord on first use), set shell and Git defaults and connect installed Tern and OMP. Skips package installation, system services, the boot greeter and development downloads.
 - `./setup.sh --skip-dev` — install Hyprland + desktop plumbing only (skip `yay`, `mise` runtimes, `oh-my-pi`, `tern`, CLI installers).

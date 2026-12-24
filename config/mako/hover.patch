@@ -1,0 +1,220 @@
+--- a/include/notification.h
++++ b/include/notification.h
+@@ -17,6 +17,9 @@
+ struct mako_hotspot {
+ 	int32_t x, y;
+ 	int32_t width, height;
++	bool hovered;
++	double scroll;
++	int overflow;
+ };
+ 
+ struct mako_notification {
+@@ -48,6 +51,8 @@
+ 
+ 	struct mako_hotspot hotspot;
+ 	struct mako_timer *timer;
++	int remaining_ms;
++	void (*resume_expiry)(void *);
+ };
+ 
+ struct mako_action {
+--- a/notification.c
++++ b/notification.c
+@@ -41,6 +41,8 @@
+ 
+ 	destroy_timer(notif->timer);
+ 	notif->timer = NULL;
++	notif->hotspot = (struct mako_hotspot){0};
++	notif->resume_expiry = NULL;
+ 
+ 	free(notif->app_name);
+ 	free(notif->app_icon);
+@@ -130,6 +132,8 @@
+ 
+ 	destroy_timer(notif->timer);
+ 	notif->timer = NULL;
++	notif->hotspot = (struct mako_hotspot){0};
++	notif->resume_expiry = NULL;
+ 
+ 	if (add_to_history) {
+ 		notif->surface = NULL;
+--- a/render.c
++++ b/render.c
+@@ -142,7 +142,10 @@
+ 		text_layout_width -= style->icon_location == MAKO_ICON_LOCATION_LEFT ?
+ 			(style->padding.left * 2) : (style->padding.right * 2);
+ 	}
+-	double text_layout_height = style->height - border_size - padding_height;
++	bool expanded = hotspot && hotspot->hovered;
++	// Cap the viewport, not the text. Longer messages scroll in place.
++	double text_layout_height = (expanded ? 3.0 : 1.0) * style->height -
++		border_size - padding_height;
+ 	if (icon && icon_vertical) {
+ 		text_layout_height -= icon->height;
+ 		text_layout_height -= style->icon_location == MAKO_ICON_LOCATION_TOP ?
+@@ -155,7 +158,11 @@
+ 	set_layout_size(layout, text_layout_width, text_layout_height, scale);
+ 	pango_layout_set_alignment(layout, style->text_alignment);
+ 	pango_layout_set_wrap(layout, PANGO_WRAP_WORD_CHAR);
+-	pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
++	if (expanded) {
++		pango_layout_set_height(layout, -1);
++	} else {
++		pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
++	}
+ 	PangoFontDescription *desc =
+ 		pango_font_description_from_string(style->font);
+ 	pango_layout_set_font_description(layout, desc);
+@@ -192,6 +199,13 @@
+ 	int text_height = buffer_text_height / scale;
+ 	int text_width = buffer_text_width / scale;
+ 
++	if (hotspot) {
++		hotspot->overflow = expanded && text_height > text_layout_height ?
++			text_height - text_layout_height : 0;
++		if (hotspot->scroll > hotspot->overflow) {
++			hotspot->scroll = hotspot->overflow;
++		}
++	}
+ 	if (text_height > text_layout_height) {
+ 		text_height = text_layout_height;
+ 	}
+@@ -316,6 +330,14 @@
+ 	}
+ 
+ 	// Render text
++	cairo_save(cairo);
++	if (expanded && hotspot->overflow) {
++		cairo_rectangle(cairo, offset_x * scale,
++			(offset_y + style->border_size + text_y) * scale,
++			notif_width * scale, text_height * scale);
++		cairo_clip(cairo);
++		text_y -= hotspot->scroll;
++	}
+ 	set_source_u32(cairo, style->colors.text);
+ 	move_to(cairo,
+ 		offset_x + style->border_size + text_x,
+@@ -323,6 +345,7 @@
+ 		scale);
+ 	pango_cairo_update_layout(cairo, layout);
+ 	pango_cairo_show_layout(cairo, layout);
++	cairo_restore(cairo);
+ 
+ 	// Update hotspot with calculated location
+ 	if (hotspot != NULL) {
+@@ -389,6 +412,7 @@
+ 		// be specified, so we don't need to check.
+ 		struct mako_style *style = &notif->style;
+ 
++		notif->hotspot.width = notif->hotspot.height = 0;
+ 		if (style->max_visible >= 0 &&
+ 				visible_count >= (size_t)style->max_visible) {
+ 			++hidden_count;
+--- a/wayland.c
++++ b/wayland.c
+@@ -192,6 +192,63 @@
+ 	wl_surface_commit(state->cursor.surface);
+ }
+ 
++static void update_hover(struct mako_state *state) {
++	struct mako_notification *notif;
++	wl_list_for_each(notif, &state->notifications, link) {
++		struct mako_hotspot *box = &notif->hotspot;
++		bool hovered = false;
++		struct mako_seat *seat;
++		wl_list_for_each(seat, &state->seats, link) {
++			if (seat->pointer.surface && seat->pointer.surface == notif->surface &&
++					hotspot_at(box, seat->pointer.x, seat->pointer.y)) {
++				hovered = true;
++				break;
++			}
++		}
++		if (hovered == box->hovered) {
++			continue;
++		}
++		box->hovered = hovered;
++		box->scroll = 0;
++		if (hovered && notif->timer) {
++			struct timespec now;
++			clock_gettime(CLOCK_MONOTONIC, &now);
++			struct timespec at = notif->timer->at;
++			notif->remaining_ms = (at.tv_sec - now.tv_sec) * 1000 +
++				(at.tv_nsec - now.tv_nsec) / 1000000;
++			notif->resume_expiry = notif->timer->func;
++			destroy_timer(notif->timer);
++			notif->timer = NULL;
++		} else if (!hovered && notif->resume_expiry) {
++			notif->timer = add_event_loop_timer(&state->event_loop,
++				notif->remaining_ms > 0 ? notif->remaining_ms : 1,
++				notif->resume_expiry, notif);
++			notif->resume_expiry = NULL;
++		}
++		if (notif->surface) {
++			set_dirty(notif->surface);
++		}
++	}
++}
++
++static void pointer_handle_axis(void *data, struct wl_pointer *pointer,
++		uint32_t time, uint32_t axis, wl_fixed_t value) {
++	if (axis != WL_POINTER_AXIS_VERTICAL_SCROLL) {
++		return;
++	}
++	struct mako_seat *seat = data;
++	struct mako_notification *notif;
++	wl_list_for_each(notif, &seat->state->notifications, link) {
++		struct mako_hotspot *box = &notif->hotspot;
++		if (notif->surface == seat->pointer.surface && box->hovered && box->overflow) {
++			double y = box->scroll + wl_fixed_to_double(value) * 3;
++			box->scroll = y < 0 ? 0 : y > box->overflow ? box->overflow : y;
++			set_dirty(notif->surface);
++			break;
++		}
++	}
++}
++
+ static void pointer_handle_enter(void *data, struct wl_pointer *wl_pointer,
+ 		uint32_t serial, struct wl_surface *wl_surface,
+ 		wl_fixed_t surface_x, wl_fixed_t surface_y) {
+@@ -201,6 +258,7 @@
+ 	seat->pointer.x = wl_fixed_to_int(surface_x);
+ 	seat->pointer.y = wl_fixed_to_int(surface_y);
+ 	seat->pointer.surface = get_surface(state, wl_surface);
++	update_hover(state);
+ 
+ 	int scale = 1;
+ 
+@@ -235,6 +293,7 @@
+ 		uint32_t serial, struct wl_surface *wl_surface) {
+ 	struct mako_seat *seat = data;
+ 	seat->pointer.surface = NULL;
++	update_hover(seat->state);
+ }
+ 
+ static void pointer_handle_motion(void *data, struct wl_pointer *wl_pointer,
+@@ -242,6 +301,7 @@
+ 	struct mako_seat *seat = data;
+ 	seat->pointer.x = wl_fixed_to_int(surface_x);
+ 	seat->pointer.y = wl_fixed_to_int(surface_y);
++	update_hover(seat->state);
+ }
+ 
+ static void pointer_handle_button(void *data, struct wl_pointer *wl_pointer,
+@@ -272,7 +332,7 @@
+ 	.leave = pointer_handle_leave,
+ 	.motion = pointer_handle_motion,
+ 	.button = pointer_handle_button,
+-	.axis = noop,
++	.axis = pointer_handle_axis,
+ };
+ 
+ static const struct wl_touch_listener touch_listener = {
+@@ -715,6 +775,7 @@
+ 	schedule_frame_and_commit(surface);
+ 
+ 	surface->dirty = false;
++	update_hover(state);
+ }
+ 
+ static void frame_handle_done(void *data, struct wl_callback *callback,

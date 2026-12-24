@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo=$(cd "$(dirname "$0")/.." && pwd)
+version=1.11.0
+sha256=72d11d3fca20a3dfbca0107ff875eace479751be0cf2ddd1dd5bafa131ac7282
+build=$(mktemp -d)
+trap 'rm -rf -- "$build"' EXIT
+cd "$build"
+curl -fsSL "https://codeload.github.com/emersion/mako/tar.gz/refs/tags/v$version" -o mako.tar.gz
+echo "$sha256  mako.tar.gz" | sha256sum -c -
+tar xf mako.tar.gz
+cd "mako-$version"
+patch -p1 < "$repo/config/mako/hover.patch"
+meson setup build --buildtype=release -Dman-pages=disabled -Dicons=enabled
+meson compile -C build mako
+install -Dm755 build/mako "$HOME/.local/libexec/mako-hover"
+install -Dm644 "$repo/config/mako/hover.conf" "$HOME/.config/systemd/user/mako.service.d/hover.conf"
+systemctl --user daemon-reload

@@ -64,13 +64,14 @@ if ! $SKIP_PACKAGES; then
     hyprland xdg-desktop-portal-hyprland xdg-desktop-portal-gtk \
     hyprpolkitagent hyprlock hypridle hyprpaper \
     greetd greetd-tuigreet greetd-regreet sway \
-    waybar mako foot chromium thunar xorg-xwayland xdg-utils power-profiles-daemon \
+    waybar mako meson ninja wayland-protocols foot chromium thunar xorg-xwayland xdg-utils power-profiles-daemon \
     wl-clipboard grim slurp \
     brightnessctl playerctl pamixer pavucontrol wireplumber networkmanager \
     bluez bluez-utils gnome-keyring libsecret \
     neovim ripgrep fd fzf btop geary fish fastfetch \
     ttf-jetbrains-mono-nerd noto-fonts noto-fonts-emoji
   "$REPO_DIR/bin/install-desktop"
+  "$REPO_DIR/bin/install-mako-hover"
 fi
 
 # 2. Link scripts and dotfiles
