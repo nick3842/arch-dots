@@ -3,6 +3,7 @@
 
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -63,7 +64,7 @@ def build_vars(data: dict) -> dict[str, str]:
     return out
 
 
-def omp_colors(palette: dict[str, str]) -> dict[str, str]:
+def surface_colors(palette: dict[str, str]) -> dict[str, str]:
     def tint(key: str, ratio: float) -> str:
         bg = bytes.fromhex(palette["background_strip"])
         fg = bytes.fromhex(palette[key + "_strip"])
@@ -78,6 +79,70 @@ def omp_colors(palette: dict[str, str]) -> dict[str, str]:
         "positive": tint("color2", 0.10),
         "negative": tint("color1", 0.12),
     }
+
+
+def chromium_theme(name: str, colors: dict[str, str], image: Path) -> None:
+    # Chromium caches unpacked themes by directory, so give each palette its own ID.
+    directory = STATE_DIR.parent / "chromium" / name
+    directory.mkdir(parents=True, exist_ok=True)
+    flags = Path.home() / ".config/chromium-flags.conf"
+    lines = flags.read_text().splitlines() if flags.exists() else []
+    marker = "# arch-dots: Chromium theme"
+    if marker in lines:
+        i = lines.index(marker)
+        if i + 1 < len(lines) and lines[i + 1].startswith("--load-extension="):
+            del lines[i:i + 2]
+        else:
+            del lines[i]
+    if any(line.lstrip().startswith("--load-extension") for line in lines):
+        print("Keeping existing Chromium --load-extension setting", file=sys.stderr)
+        return
+
+    def rgb(key: str) -> list[int]:
+        return list(bytes.fromhex(colors[key].lstrip("#")))
+
+    roles = {
+        "frame": "background", "frame_inactive": "background",
+        "background_tab": "background", "tab_background_text": "secondary",
+        "tab_background_text_inactive": "secondary", "tab_text": "accent",
+        "toolbar": "pending", "toolbar_text": "foreground",
+        "toolbar_button_icon": "accent", "bookmark_text": "foreground",
+        "omnibox_background": "background", "omnibox_text": "foreground",
+        "ntp_background": "background", "ntp_text": "foreground",
+        "ntp_link": "accent", "ntp_header": "accent",
+    }
+    manifest = {
+        "manifest_version": 3, "version": "1.0", "name": f"Arch Dots · {name.title()}",
+        "theme": {
+            "colors": {role: rgb(key) for role, key in roles.items()},
+            "images": {"theme_ntp_background": "wallpaper.png"},
+            "properties": {"ntp_background_alignment": "center",
+                           "ntp_background_repeat": "no-repeat", "ntp_logo_alternate": 1},
+        },
+    }
+    target = directory / "manifest.json"
+    content = json.dumps(manifest, indent=2) + "\n"
+    wallpaper = directory / "wallpaper.png"
+    if (not target.exists() or target.read_text() != content or not wallpaper.exists()
+            or image.stat().st_mtime_ns > wallpaper.stat().st_mtime_ns):
+        import gi
+        gi.require_version("GdkPixbuf", "2.0")
+        from gi.repository import GdkPixbuf
+
+        # Native new-tab themes center the image at its logical pixel size.
+        width, height = 1728, 1117
+        source = GdkPixbuf.Pixbuf.new_from_file(str(image))
+        canvas = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, width, height)
+        canvas.fill(int(colors["background_strip"] + "ff", 16))
+        scale = max(width / source.get_width(), height / source.get_height())
+        source.composite(canvas, 0, 0, width, height, (width - source.get_width() * scale) / 2,
+                         (height - source.get_height() * scale) / 2, scale, scale,
+                         GdkPixbuf.InterpType.BILINEAR, 165)
+        canvas.savev(str(wallpaper), "png", [], [])
+        target.write_text(content)
+
+    lines.extend([marker, "--load-extension=" + shlex.quote(str(directory))])
+    flags.write_text("\n".join(lines) + "\n")
 
 
 def render(text: str, mapping: dict[str, str]) -> str:
@@ -120,6 +185,7 @@ def main() -> None:
         sys.exit(f"Error: {colors_file} not found")
 
     mapping = build_vars(load_colors(colors_file))
+    mapping.update(surface_colors(mapping))
 
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     shutil.copy2(colors_file, STATE_DIR / "colors.toml")
@@ -133,7 +199,7 @@ def main() -> None:
                 # OMP and Tern both watch this directory. Publish a complete file.
                 target = Path.home() / ".omp/agent/themes" / target.name
                 target.parent.mkdir(parents=True, exist_ok=True)
-                content = render(tpl.read_text(), mapping | omp_colors(mapping))
+                content = render(tpl.read_text(), mapping)
                 json.loads(content)
                 temp = target.with_suffix(".tmp")
                 temp.write_text(content)
@@ -154,6 +220,8 @@ def main() -> None:
     bg_link = STATE_DIR / "background"
     bg_link.unlink(missing_ok=True)
     bg_link.symlink_to(image)
+    if shutil.which("chromium"):
+        chromium_theme(theme_dir.name, mapping, image)
     if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
         run_quiet(["hyprctl", "hyprpaper", "wallpaper", f",{image},cover"])
 

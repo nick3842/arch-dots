@@ -60,7 +60,7 @@ if ! $SKIP_PACKAGES; then
   log "Updating system and installing core packages"
   sudo pacman -Syu --noconfirm
   sudo pacman -S --needed --noconfirm \
-    base-devel git bash-completion curl wget unzip jq python \
+    base-devel git bash-completion curl wget unzip jq python python-gobject gdk-pixbuf2 \
     hyprland xdg-desktop-portal-hyprland xdg-desktop-portal-gtk \
     hyprpolkitagent hyprlock hypridle hyprpaper \
     greetd greetd-tuigreet greetd-regreet sway \

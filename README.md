@@ -62,6 +62,8 @@ Or press `Super + T` to switch between Fjord, Ember, Slate and any additional th
 
 For OMP, select `arch-dots` with `omp config set theme.dark arch-dots`. In Tern, use Settings → Appearance → Follow omp. Both then use the desktop palette, including the terminal ANSI colors.
 
+Chromium picks up the palette and a dimmed desktop wallpaper on new tabs after a full quit and relaunch. The local theme has no scripts or browsing permissions. If `chromium-flags.conf` already loads other extensions, that setting takes precedence.
+
 To sync another app later, add a `*.tpl` file to `config/themes/templates/` and run `theme-set <name>`.
 
 ---
