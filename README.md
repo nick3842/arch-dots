@@ -25,7 +25,7 @@ Full setup selects Fish as the login shell; `--skip-packages` only links configu
 
 | Keys | Action |
 | :--- | :--- |
-| `Super + Return` | Open `tern` if installed, otherwise `foot` |
+| `Super + Return` | Open a new Tern window (falls back to Foot) |
 | `Super + B` | Chromium |
 | `Super + E` | Thunar or Neovim file browser |
 | `Super + Shift + arrows` | Move window |

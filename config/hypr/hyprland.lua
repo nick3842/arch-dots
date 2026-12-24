@@ -84,7 +84,15 @@ local d = hl.dsp
 local function bind(key, description, action)
     hl.bind('SUPER + ' .. key, action, { description = description })
 end
-bind('Return', 'Open Tern or Foot', d.exec_cmd('if command -v tern >/dev/null; then exec tern; else exec foot; fi'))
+bind('Return', 'Open a new terminal window', function()
+    local tern = hl.get_window('class:^so[.]stencil[.]tern$')
+    if tern then
+        -- A second CLI launch can open a tab. Use Tern's New Window action.
+        hl.dispatch(d.send_shortcut({ mods = 'CTRL SHIFT', key = 'n', window = tern }))
+    else
+        hl.exec_cmd('if command -v tern >/dev/null; then exec tern; else exec foot; fi')
+    end
+end)
 bind('SHIFT + Return', 'Open Foot terminal', d.exec_cmd('foot'))
 bind('Space', 'Launch an application', d.exec_cmd('rofi -show drun'))
 bind('SHIFT + V', 'Open clipboard history', d.exec_cmd('desktop-menu clipboard'))
