@@ -12,16 +12,15 @@ window { --window-bg-color: {{background}}; --window-fg-color: {{foreground}};
   border-radius: 13px;
   margin: 2px 0;
   min-height: 40px;
-  transition: background-color 180ms ease-out, box-shadow 180ms ease-out;
+  transition: background-color 220ms ease-in-out, background-image 220ms ease-in-out, box-shadow 220ms ease-in-out;
 }
-.nav-item image, .picked image:first-child {
-  min-width: 28px;
-  min-height: 28px;
-  margin: 10px -6px;
-  border-radius: 9px;
-  color: {{secondary}};
-  transition: color 140ms ease-out, background-color 180ms ease-out, box-shadow 180ms ease-out;
+.nav-item image, .boxed-list .picked image:first-child {
+  -gtk-icon-size: 14px;
+  min-width: 16px;
+  color: alpha({{foreground}}, 0.54);
+  transition: color 180ms ease-out;
 }
+.nav-item:hover image { color: {{secondary}}; }
 .navigation-sidebar .nav-item:selected {
   background-color: {{panel}};
   background-image: linear-gradient(105deg, {{selected}}, alpha({{accent}}, 0.05));
@@ -29,20 +28,11 @@ window { --window-bg-color: {{background}}; --window-fg-color: {{foreground}};
   color: {{foreground}};
   font-weight: 700;
 }
-.nav-item:selected image {
-  color: {{background}};
-  background-color: {{accent}};
-  box-shadow: 0 2px 10px alpha({{accent}}, 0.28);
-}
+.nav-item:selected image, .boxed-list .picked image:first-child { color: {{accent}}; }
 .boxed-list .picked {
   background-image: linear-gradient(100deg, alpha({{accent}}, 0.12), transparent 75%);
   color: {{accent}};
   font-weight: 600;
-}
-.picked image:first-child {
-  background-color: {{selected}};
-  color: {{accent}};
-  border-radius: 50%;
 }
 .preview { border-radius: 16px; }
 .preview .shade { background: linear-gradient(0deg, rgba(7,12,22,0.85), transparent 95%); }
