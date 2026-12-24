@@ -104,6 +104,13 @@ mkdir -p "$HOME/.local/state/themes/current"
 link_path "$HOME/.local/state/themes/current/waybar.css" "$HOME/.config/waybar/colors.css"
 link_path "$HOME/.local/state/themes/current/mako.conf" "$HOME/.config/mako/config"
 link_path "$HOME/.local/state/themes/current/btop.theme" "$HOME/.config/btop/themes/synced.theme"
+if [[ ! -e "$HOME/.config/btop/btop.conf" ]]; then
+  printf 'color_theme = "synced"\\n' > "$HOME/.config/btop/btop.conf"
+fi
+# libadwaita ignores named GTK themes. Leave existing user CSS intact.
+if [[ ! -e "$HOME/.config/gtk-4.0/gtk.css" && ! -L "$HOME/.config/gtk-4.0/gtk.css" ]]; then
+  link_path "$HOME/.local/state/themes/current/adwaita.css" "$HOME/.config/gtk-4.0/gtk.css"
+fi
 
 # 3. Keep local shell customizations and Git identity outside this repository.
 log "Configuring interactive Bash and Git defaults"

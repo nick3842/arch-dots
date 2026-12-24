@@ -81,6 +81,34 @@ def surface_colors(palette: dict[str, str]) -> dict[str, str]:
     }
 
 
+def gtk_theme(name: str, mode: str) -> None:
+    # A distinct theme name makes GTK reload open windows when the palette changes.
+    theme = f"ArchDots-{name}"
+    root = Path.home() / ".local/share/themes" / theme
+    dark = mode != "light"
+    bases = {
+        3: "Adwaita/gtk-contained-dark" if dark else "Adwaita/gtk-contained",
+        4: "Default/Default-dark" if dark else "Default/Default-light",
+    }
+    for version, base in bases.items():
+        directory = root / f"gtk-{version}.0"
+        directory.mkdir(parents=True, exist_ok=True)
+        imports = [f"resource:///org/gtk/libgtk/theme/{base}.css", (STATE_DIR / "gtk.css").as_uri()]
+        if version == 3:
+            imports.append((STATE_DIR / "gtk3.css").as_uri())
+        css = "\n".join(f'@import url("{uri}");' for uri in imports)
+        (directory / "gtk.css").write_text(css)
+        if version == 4:
+            # GTK 4 falls back to its own theme if the requested variant is missing.
+            variant = "dark" if dark else "light"
+            (directory / f"gtk-{variant}.css").write_text('@import "gtk.css";')
+
+    interface = "org.gnome.desktop.interface"
+    run_quiet(["gsettings", "set", interface, "color-scheme", "prefer-dark" if dark else "prefer-light"])
+    run_quiet(["gsettings", "set", interface, "icon-theme", "Papirus-Dark" if dark else "Papirus-Light"])
+    run_quiet(["gsettings", "set", interface, "gtk-theme", theme])
+
+
 def chromium_theme(name: str, colors: dict[str, str], image: Path) -> None:
     # Chromium caches unpacked themes by directory, so give each palette its own ID.
     directory = STATE_DIR.parent / "chromium" / name
@@ -225,9 +253,8 @@ def main() -> None:
     if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
         run_quiet(["hyprctl", "hyprpaper", "wallpaper", f",{image},cover"])
 
-    # 4. Sync GTK light/dark color-scheme
-    scheme = "prefer-light" if mapping["mode"] == "light" else "prefer-dark"
-    run_quiet(["gsettings", "set", "org.gnome.desktop.interface", "color-scheme", scheme])
+    # 4. Sync native apps and file chooser dialogs.
+    gtk_theme(theme_dir.name, mapping["mode"])
 
     # 5. Live-reload running components
     if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):

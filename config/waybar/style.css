@@ -6,42 +6,84 @@
   font-weight: 600;
   border: none;
   min-height: 0;
+  box-shadow: none;
+  text-shadow: none;
 }
 
 window#waybar { background: transparent; color: @fg; }
-.modules-left, .modules-right {
-  background: alpha(@bg, 0.94);
-  border: 1px solid alpha(@fg, 0.13);
-  border-radius: 18px;
-  padding: 0 6px;
+#workspaces, #levels, #radios, #battery, #tray {
+  background: alpha(@bg, 0.95);
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px alpha(@fg, 0.12);
+  margin-left: 8px;
+}
+#custom-launcher, #pulseaudio, #backlight, #network, #bluetooth {
+  font-size: 17px;
+  min-width: 24px;
 }
 #custom-launcher {
-  color: @accent;
-  font-size: 18px;
-  padding: 0 13px 0 8px;
+  background: @accent;
+  color: @bg;
+  border-radius: 12px;
+  font-size: 21px;
+  padding: 0 9px 0 7px;
 }
+#workspaces { padding: 0 5px; }
 #workspaces button {
   background: transparent;
-  box-shadow: none;
-  text-shadow: none;
-  color: alpha(@fg, 0.65);
-  padding: 0 9px;
-  margin: 5px 1px;
-  border-radius: 12px;
+  color: @fg;
+  padding: 0 3px;
+  min-width: 19px;
+  margin: 6px 1px;
+  border-radius: 8px;
+  transition: background-color 160ms ease, color 160ms ease, min-width 160ms ease;
 }
-#workspaces button:hover { background: alpha(@accent, 0.18); }
-#workspaces button.active { background: @accent; color: @bg; }
-#workspaces button.urgent, #battery.critical { color: @urgent; }
-#clock, #pulseaudio, #backlight, #network, #bluetooth, #battery, #tray {
-  padding: 0 10px;
+#workspaces button.empty { color: alpha(@fg, 0.45); }
+#workspaces button.active {
+  background: alpha(@accent, 0.18);
+  color: @accent;
+  min-width: 30px;
 }
+#workspaces button.urgent, #battery.critical { background: @urgent; color: @bg; }
 #clock {
-  margin: 7px 0 7px 6px;
-  border-left: 1px solid @muted;
-  padding-left: 16px;
+  font-family: "Adwaita Sans", sans-serif;
+  font-size: 15px;
+  font-weight: 700;
+  padding: 0 3px 0 12px;
+  text-shadow: 0 1px 3px alpha(black, 0.8);
 }
-#clock, #battery.charging, #network { color: @accent; }
-#battery.warning:not(.critical) { color: @warm; }
-#pulseaudio.muted, #bluetooth.off { color: alpha(@fg, 0.58); }
+#clock:hover { color: @accent; }
+#levels { padding: 0 13px 0 7px; }
+#backlight { margin-left: 10px; color: @warm; }
+#pulseaudio, #network, #bluetooth.connected, #battery.charging { color: @accent; }
+#pulseaudio.muted, #bluetooth.off, #bluetooth.disabled { color: alpha(@fg, 0.55); }
+#pulseaudio-slider, #backlight-slider { padding: 0 0 0 5px; }
+#levels scale trough {
+  min-width: 58px;
+  min-height: 6px;
+  border-radius: 4px;
+  background: alpha(@fg, 0.18);
+}
+#levels scale slider {
+  min-height: 0;
+  min-width: 0;
+  margin: 0;
+  background: transparent;
+}
+#levels scale highlight { background: @accent; border-radius: 4px; }
+#backlight-slider trough highlight { background: @warm; }
+#levels scale:hover highlight { background: @fg; }
+#radios { padding: 0 8px; }
+#network, #bluetooth { padding: 0 3px; }
+#battery { padding: 0 12px; }
+#battery.warning { color: @warm; }
+#network.disconnected { color: @urgent; }
+#tray { padding: 0 10px; }
+#custom-launcher:hover { background: @fg; }
+#workspaces button:hover {
+  background: mix(@bg, @accent, 0.23);
+  color: @fg;
+}
+#network:hover, #bluetooth:hover, #pulseaudio:hover, #backlight:hover { color: @fg; }
 tooltip { background: @bg; border: 1px solid @muted; border-radius: 12px; }
 tooltip label { color: @fg; padding: 6px; }

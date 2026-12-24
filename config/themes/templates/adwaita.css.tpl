@@ -1,0 +1,27 @@
+:root {
+  --window-bg-color: {{background}};
+  --window-fg-color: {{foreground}};
+  --view-bg-color: {{background}};
+  --view-fg-color: {{foreground}};
+  --headerbar-bg-color: {{panel}};
+  --headerbar-backdrop-color: {{panel}};
+  --headerbar-fg-color: {{foreground}};
+  --sidebar-bg-color: {{panel}};
+  --sidebar-backdrop-color: {{panel}};
+  --sidebar-fg-color: {{foreground}};
+  --secondary-sidebar-bg-color: {{background}};
+  --secondary-sidebar-fg-color: {{foreground}};
+  --card-bg-color: {{panel}};
+  --card-fg-color: {{foreground}};
+  --dialog-bg-color: {{panel}};
+  --dialog-fg-color: {{foreground}};
+  --popover-bg-color: {{panel}};
+  --popover-fg-color: {{foreground}};
+  --accent-color: {{accent}};
+  --accent-bg-color: {{selection_background}};
+  --accent-fg-color: {{selection_foreground}};
+  --success-color: {{color2}};
+  --warning-color: {{color3}};
+  --error-color: {{color1}};
+  --destructive-color: {{color1}};
+}

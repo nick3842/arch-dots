@@ -3,8 +3,17 @@
   "position": "top",
   "height": 36,
   "margin": "10 12 0 12",
-  "modules-left": ["custom/launcher", "hyprland/workspaces", "clock"],
-  "modules-right": ["pulseaudio", "backlight", "network", "bluetooth", "battery", "tray"],
+  "modules-left": ["custom/launcher", "hyprland/workspaces"],
+  "modules-right": ["tray", "group/levels", "group/radios", "battery", "clock"],
+
+  "group/levels": {
+    "orientation": "horizontal",
+    "modules": ["pulseaudio", "pulseaudio/slider", "backlight", "backlight/slider"]
+  },
+  "group/radios": {
+    "orientation": "horizontal",
+    "modules": ["network", "bluetooth"]
+  },
 
   "custom/launcher": {
     "format": "󰣇",
@@ -15,31 +24,39 @@
   "hyprland/workspaces": {
     "persistent-workspaces": {"*": 5},
     "format": "{icon}",
-    "format-icons": {"1":"1", "2":"2", "3":"3", "4":"4", "5":"5", "6":"6", "7":"7", "8":"8", "9":"9", "10":"0", "default":"󰍹"},
+    "format-icons": {"empty":"•"},
     "on-click": "activate"
   },
   "clock": {
     "timezone": "America/Chicago",
-    "format": "{:%a  %b %d  ·  %H:%M}",
-    "tooltip-format": "<tt>{calendar}</tt>"
+    "format": "{:%a %b %d  %H:%M}",
+    "format-alt": "{:%a %b %d  %I:%M %p}",
+    "on-click-right": "gnome-calendar",
+    "tooltip-format": "<b>{:%A, %B %d}</b>\n\n<tt>{calendar}</tt>"
   },
   "pulseaudio": {
-    "format": "󰕾  {volume}%",
-    "format-muted": "󰝟  mute",
-    "on-click": "pavucontrol"
+    "format": "{icon}",
+    "format-icons": ["󰕿", "󰖀", "󰕾"],
+    "format-muted": "󰝟",
+    "tooltip-format": "{desc} · {volume}%",
+    "on-click": "pavucontrol",
+    "on-click-right": "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"
   },
   "backlight": {
-    "format": "󰃠  {percent}%",
+    "format": "󰃠",
+    "tooltip-format": "Brightness · {percent}%",
     "on-scroll-up": "brightnessctl -e4 -n2 set 5%+",
     "on-scroll-down": "brightnessctl -e4 -n2 set 5%-"
   },
+  "backlight/slider": { "min": 2 },
   "network": {
-    "format-wifi": "󰤨  {signalStrength}%",
+    "format-wifi": "{icon}",
+    "format-icons": ["󰤟", "󰤢", "󰤥", "󰤨"],
     "on-click": "tern -e nmtui",
     "on-click-right": "nm-connection-editor",
-    "format-ethernet": "eth",
-    "format-disconnected": "offline",
-    "tooltip-format-wifi": "{essid} ({ipaddr})"
+    "format-ethernet": "󰈀",
+    "format-disconnected": "󰤭",
+    "tooltip-format-wifi": "{essid} · {signalStrength}%\n{ipaddr}"
   },
   "bluetooth": {
     "on-click": "blueman-manager",
@@ -58,7 +75,5 @@
     "format-icons": ["󰁺", "󰁼", "󰁾", "󰂀", "󰂂", "󰁹"],
     "format-charging": "󰂄  {capacity}%"
   },
-  "tray": {
-    "spacing": 6
-  }
+  "tray": { "spacing": 9, "icon-size": 16 }
 }

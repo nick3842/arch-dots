@@ -37,7 +37,7 @@ Reboot when finished. ReGreet opens Hyprland after authentication. The login scr
 | `Super + T` | Live theme picker (`theme-picker`) |
 | `Super + D` | Show desktop / return to previous workspace |
 | `Super + Q` | Close active window |
-| `Super + F` | Toggle fullscreen |
+| `Super + F` | Toggle maximized window with gaps and Waybar |
 | `Super + Shift + S` | Region screenshot to clipboard |
 | `Super + H/J/K/L` | Focus left/down/up/right |
 | `Super + 1..9, 0` | Switch workspace |
@@ -63,6 +63,8 @@ Or press `Super + T` to switch between Fjord, Ember, Slate and any additional th
 For OMP, select `arch-dots` with `omp config set theme.dark arch-dots`. In Tern, use Settings → Appearance → Follow omp. Both then use the desktop palette, including the terminal ANSI colors.
 
 Chromium picks up the palette and a dimmed desktop wallpaper on new tabs after a full quit and relaunch. The local theme has no scripts or browsing permissions. If `chromium-flags.conf` already loads other extensions, that setting takes precedence.
+
+Thunar and other GTK apps use the selected palette with Papirus icons. Reopen libadwaita apps and `btop` after changing themes. Existing GTK 4 user styles and `btop` settings are preserved.
 
 To sync another app later, add a `*.tpl` file to `config/themes/templates/` and run `theme-set <name>`.
 
