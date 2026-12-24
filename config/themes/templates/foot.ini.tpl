@@ -1,4 +1,4 @@
-[colors]
+[colors-dark]
 foreground={{foreground_strip}}
 background={{background_strip}}
 regular0={{color0_strip}}

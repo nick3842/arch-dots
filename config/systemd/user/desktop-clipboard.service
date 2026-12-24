@@ -1,0 +1,10 @@
+[Unit]
+Description=Wayland clipboard history for the current desktop session
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+RuntimeDirectory=desktop-clipboard
+RuntimeDirectoryMode=0700
+ExecStart=/usr/bin/wl-paste --watch /bin/sh -c 'if [ "$${CLIPBOARD_STATE}" = data ]; then exec cliphist -db-path "%t/desktop-clipboard/history" -max-items 100 store; fi'
+Restart=on-failure

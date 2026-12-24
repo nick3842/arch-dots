@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-choice="$(theme-set --list | fuzzel --dmenu -p 'Theme: ')"
+choice="$(theme-set --list | rofi -dmenu -no-show-icons -no-custom -p Theme)" || exit 0
 if [[ -n "$choice" ]]; then
   theme-set "$choice"
 fi

@@ -1,46 +1,62 @@
 {
   "layer": "top",
   "position": "top",
-  "height": 30,
-  "spacing": 8,
-  "modules-left": ["hyprland/workspaces"],
-  "modules-center": ["clock"],
+  "height": 36,
+  "margin": "10 12 0 12",
+  "modules-left": ["custom/launcher", "hyprland/workspaces", "clock"],
   "modules-right": ["pulseaudio", "backlight", "network", "bluetooth", "battery", "tray"],
 
+  "custom/launcher": {
+    "format": "󰣇",
+    "on-click": "rofi -show drun",
+    "on-click-right": "desktop-menu settings",
+    "tooltip-format": "Applications  ·  Super + Space"
+  },
   "hyprland/workspaces": {
-    "format": "{name}",
+    "persistent-workspaces": {"*": 5},
+    "format": "{icon}",
+    "format-icons": {"1":"1", "2":"2", "3":"3", "4":"4", "5":"5", "6":"6", "7":"7", "8":"8", "9":"9", "10":"0", "default":"󰍹"},
     "on-click": "activate"
   },
   "clock": {
-    "format": "{:%a %b %d  %H:%M}",
+    "timezone": "America/Chicago",
+    "format": "{:%a  %b %d  ·  %H:%M}",
     "tooltip-format": "<tt>{calendar}</tt>"
   },
   "pulseaudio": {
-    "format": "vol {volume}%",
-    "format-muted": "muted",
+    "format": "󰕾  {volume}%",
+    "format-muted": "󰝟  mute",
     "on-click": "pavucontrol"
   },
   "backlight": {
-    "format": "bri {percent}%"
+    "format": "󰃠  {percent}%",
+    "on-scroll-up": "brightnessctl -e4 -n2 set 5%+",
+    "on-scroll-down": "brightnessctl -e4 -n2 set 5%-"
   },
   "network": {
-    "format-wifi": "wifi {signalStrength}%",
+    "format-wifi": "󰤨  {signalStrength}%",
+    "on-click": "tern -e nmtui",
+    "on-click-right": "nm-connection-editor",
     "format-ethernet": "eth",
     "format-disconnected": "offline",
     "tooltip-format-wifi": "{essid} ({ipaddr})"
   },
   "bluetooth": {
-    "format": "bt",
-    "format-connected": "bt {num_connections}",
-    "format-off": "bt off"
+    "on-click": "blueman-manager",
+    "format": "󰂯",
+    "format-connected": "󰂱 {num_connections}",
+    "format-off": "󰂲"
   },
   "battery": {
     "states": {
       "warning": 25,
       "critical": 12
     },
-    "format": "bat {capacity}%",
-    "format-charging": "chg {capacity}%"
+    "bat": "macsmc-battery",
+    "tooltip-format": "{timeTo} • {power:0.1f} W",
+    "format": "{icon}  {capacity}%",
+    "format-icons": ["󰁺", "󰁼", "󰁾", "󰂀", "󰂂", "󰁹"],
+    "format-charging": "󰂄  {capacity}%"
   },
   "tray": {
     "spacing": 6

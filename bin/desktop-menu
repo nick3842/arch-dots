@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+choose() {
+  local prompt=$1
+  shift
+  printf '%s\n' "$@" | rofi -dmenu -no-show-icons -no-custom -disable-history -p "$prompt"
+}
+
+case ${1:-} in
+  settings)
+    action=$(choose Settings 'Wi-Fi and networks' Bluetooth Audio 'Files and drives' 'Removable media' Disks Fonts Themes 'Power profiles' Backups 'Clear clipboard history') || exit 0
+    case $action in
+      'Wi-Fi and networks') exec tern -e nmtui ;;
+      Bluetooth) exec blueman-manager ;;
+      Audio) exec pavucontrol ;;
+      'Files and drives') exec thunar-settings ;;
+      'Removable media') exec thunar-volman-settings ;;
+      Disks) exec gnome-disks ;;
+      Fonts) exec font-manager ;;
+      Themes) exec theme-picker ;;
+      'Power profiles')
+        profile=$(powerprofilesctl list | awk '/^[ *]*[a-z-]+:$/ { sub(/:$/, "", $NF); print $NF }' | rofi -dmenu -no-show-icons -no-custom -p Profile) || exit 0
+        exec powerprofilesctl set "$profile" ;;
+      Backups) exec pika-backup ;;
+      'Clear clipboard history') exec cliphist -db-path "$XDG_RUNTIME_DIR/desktop-clipboard/history" wipe ;;
+    esac ;;
+  power)
+    action=$(choose Power Lock Suspend 'Log out' Restart 'Power off') || exit 0
+    if [[ $action != Lock ]]; then
+      answer=$(choose "$action?" Cancel Confirm) || exit 0
+      [[ $answer == Confirm ]] || exit 0
+    fi
+    case $action in
+      Lock) exec loginctl lock-session ;;
+      Suspend) exec systemctl suspend ;;
+      'Log out') exec hyprctl dispatch 'hl.dsp.exit()' ;;
+      Restart) exec systemctl reboot ;;
+      'Power off') exec systemctl poweroff ;;
+    esac ;;
+  clipboard)
+    history=(cliphist -db-path "$XDG_RUNTIME_DIR/desktop-clipboard/history")
+    item=$("${history[@]}" list | rofi -dmenu -no-custom -no-show-icons -disable-history -display-columns 2 -p Clipboard) || exit 0
+    printf '%s\n' "$item" | "${history[@]}" decode | wl-copy ;;
+  annotate)
+    area=$(slurp) || exit 0
+    grim -g "$area" - | swappy -f - ;;
+  *) exit 2 ;;
+esac

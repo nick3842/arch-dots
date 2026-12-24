@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Minimal Omarchy-compatible synced theme switcher using colors.toml."""
 
+import json
+import os
 import shutil
 import subprocess
 import sys
@@ -61,6 +63,23 @@ def build_vars(data: dict) -> dict[str, str]:
     return out
 
 
+def omp_colors(palette: dict[str, str]) -> dict[str, str]:
+    def tint(key: str, ratio: float) -> str:
+        bg = bytes.fromhex(palette["background_strip"])
+        fg = bytes.fromhex(palette[key + "_strip"])
+        return "#" + bytes(round(a + (b - a) * ratio) for a, b in zip(bg, fg)).hex()
+
+    return {
+        "secondary": tint("foreground", 0.72),
+        "faint": tint("foreground", 0.52),
+        "panel": tint("foreground", 0.07),
+        "selected": tint("accent", 0.24),
+        "pending": tint("color4", 0.10),
+        "positive": tint("color2", 0.10),
+        "negative": tint("color1", 0.12),
+    }
+
+
 def render(text: str, mapping: dict[str, str]) -> str:
     for k, v in mapping.items():
         text = text.replace("{{" + k + "}}", v)
@@ -110,7 +129,17 @@ def main() -> None:
     if TEMPLATES_DIR.exists():
         for tpl in sorted(TEMPLATES_DIR.glob("*.tpl")):
             target = STATE_DIR / tpl.name.removesuffix(".tpl")
-            target.write_text(render(tpl.read_text(), mapping))
+            if target.name == "arch-dots.json":
+                # OMP and Tern both watch this directory. Publish a complete file.
+                target = Path.home() / ".omp/agent/themes" / target.name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                content = render(tpl.read_text(), mapping | omp_colors(mapping))
+                json.loads(content)
+                temp = target.with_suffix(".tmp")
+                temp.write_text(content)
+                temp.replace(target)
+            else:
+                target.write_text(render(tpl.read_text(), mapping))
 
     # 2. Optional per-theme file overrides (e.g. btop.theme)
     for override in ("btop.theme",):
@@ -120,23 +149,23 @@ def main() -> None:
 
     # 3. Wallpaper (first image in backgrounds/, if present; hyprpaper 0.8+ IPC)
     bg_dir = theme_dir / "backgrounds"
-    if bg_dir.is_dir():
-        imgs = sorted(p for p in bg_dir.iterdir() if p.suffix.lower() in IMAGE_EXTS)
-        if imgs:
-            bg_link = STATE_DIR / "background"
-            if bg_link.exists() or bg_link.is_symlink():
-                bg_link.unlink()
-            bg_link.symlink_to(imgs[0])
-            run_quiet(["hyprctl", "hyprpaper", "wallpaper", f",{imgs[0]}"])
+    images = sorted(p for p in bg_dir.glob("*") if p.suffix.lower() in IMAGE_EXTS)
+    image = images[0] if images else THEMES_DIR / "fjord/backgrounds/blue-hour.png"
+    bg_link = STATE_DIR / "background"
+    bg_link.unlink(missing_ok=True)
+    bg_link.symlink_to(image)
+    if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
+        run_quiet(["hyprctl", "hyprpaper", "wallpaper", f",{image},cover"])
 
     # 4. Sync GTK light/dark color-scheme
     scheme = "prefer-light" if mapping["mode"] == "light" else "prefer-dark"
     run_quiet(["gsettings", "set", "org.gnome.desktop.interface", "color-scheme", scheme])
 
     # 5. Live-reload running components
-    run_quiet(["hyprctl", "reload"])
-    run_quiet(["pkill", "-SIGUSR2", "waybar"])
-    run_quiet(["makoctl", "reload"])
+    if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
+        run_quiet(["hyprctl", "reload"])
+        run_quiet(["pkill", "-SIGUSR2", "-u", str(os.getuid()), "-x", "waybar"])
+        run_quiet(["makoctl", "reload"])
 
     print(f"Switched theme -> {name} ({mapping['mode']})")
 

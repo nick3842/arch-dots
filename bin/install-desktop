@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+packages=(
+  rofi papirus-icon-theme cliphist hyprpicker swappy libnotify
+  loupe papers mpv file-roller 7zip qalculate-gtk mousepad
+  blueman network-manager-applet nm-connection-editor gnome-disk-utility
+  keepassxc gnome-calendar snapshot font-manager pika-backup
+  tumbler gvfs gvfs-mtp gvfs-smb gvfs-afc udisks2 thunar-volman
+  thunar-archive-plugin ntfs-3g exfatprogs xdg-user-dirs xdg-terminal-exec
+)
+printf 'Desktop packages: %s\n' "${packages[*]}"
+sudo pacman -Syu --needed "${packages[@]}"
+xdg-user-dirs-update

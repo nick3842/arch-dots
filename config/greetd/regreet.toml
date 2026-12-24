@@ -1,0 +1,23 @@
+skip_selection = true
+
+[background]
+path = "/etc/greetd/arch-dots/blue-hour.png"
+fit = "Cover"
+
+[GTK]
+application_prefer_dark_theme = true
+font_name = "Noto Sans 12"
+icon_theme_name = "Papirus-Dark"
+
+[appearance]
+greeting_msg = "Welcome back"
+
+[widget.clock]
+format = "%H:%M\n%A, %B %-d"
+resolution = "1s"
+timezone = "America/Chicago"
+locale = "en_US"
+
+[commands]
+reboot = ["systemctl", "reboot"]
+poweroff = ["systemctl", "poweroff"]

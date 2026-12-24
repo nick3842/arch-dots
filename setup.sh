@@ -7,7 +7,7 @@ SKIP_DEV=false
 
 for arg in "$@"; do
   case "$arg" in
-    --skip-packages) SKIP_PACKAGES=true ;;
+    --skip-packages) SKIP_PACKAGES=true; SKIP_DEV=true ;;
     --skip-dev) SKIP_DEV=true ;;
     -h|--help)
       echo "Usage: ./setup.sh [--skip-packages] [--skip-dev]"
@@ -60,38 +60,44 @@ if ! $SKIP_PACKAGES; then
   log "Updating system and installing core packages"
   sudo pacman -Syu --noconfirm
   sudo pacman -S --needed --noconfirm \
-    base-devel git curl wget unzip jq python \
+    base-devel git bash-completion curl wget unzip jq python \
     hyprland xdg-desktop-portal-hyprland xdg-desktop-portal-gtk \
     hyprpolkitagent hyprlock hypridle hyprpaper \
-    greetd greetd-tuigreet \
-    waybar mako fuzzel foot \
+    greetd greetd-tuigreet greetd-regreet sway \
+    waybar mako foot chromium thunar xorg-xwayland xdg-utils power-profiles-daemon \
     wl-clipboard grim slurp \
     brightnessctl playerctl pamixer pavucontrol \
-    networkmanager bluez bluez-utils gnome-keyring libsecret \
-    neovim ripgrep fd fzf btop mise geary \
+    bluez bluez-utils gnome-keyring libsecret \
+    neovim ripgrep fd fzf btop geary \
     ttf-jetbrains-mono-nerd noto-fonts noto-fonts-emoji
+  "$REPO_DIR/bin/install-desktop"
 fi
 
 # 2. Link scripts and dotfiles
 log "Linking bin scripts and ~/.config files"
-chmod +x "$REPO_DIR/bin/theme-set" "$REPO_DIR/bin/theme-picker"
-link_path "$REPO_DIR/bin/theme-set" "$HOME/.local/bin/theme-set"
-link_path "$REPO_DIR/bin/theme-picker" "$HOME/.local/bin/theme-picker"
+for tool in theme-set theme-picker desktop-menu; do
+  link_path "$REPO_DIR/bin/$tool" "$HOME/.local/bin/$tool"
+done
+link_path "$REPO_DIR/config/systemd/user/desktop-clipboard.service" "$HOME/.config/systemd/user/desktop-clipboard.service"
+link_path "$REPO_DIR/config/xdg-terminals.list" "$HOME/.config/xdg-terminals.list"
+link_path "$REPO_DIR/config/xdg-desktop-portal/hyprland-portals.conf" "$HOME/.config/xdg-desktop-portal/hyprland-portals.conf"
 
 # Hyprland
-for f in hyprland.conf hypridle.conf hyprlock.conf hyprpaper.conf; do
+for f in hyprland.lua hypridle.conf hyprlock.conf hyprpaper.conf; do
   link_path "$REPO_DIR/config/hypr/$f" "$HOME/.config/hypr/$f"
 done
 
-# Waybar, Fuzzel, Foot
+# Waybar, Rofi, Foot
 link_path "$REPO_DIR/config/waybar/config.jsonc" "$HOME/.config/waybar/config.jsonc"
 link_path "$REPO_DIR/config/waybar/style.css" "$HOME/.config/waybar/style.css"
-link_path "$REPO_DIR/config/fuzzel/fuzzel.ini" "$HOME/.config/fuzzel/fuzzel.ini"
+link_path "$HOME/.local/state/themes/current/rofi.rasi" "$HOME/.config/rofi/config.rasi"
 link_path "$REPO_DIR/config/foot/foot.ini" "$HOME/.config/foot/foot.ini"
 
 # Theme templates & starter theme (leaves ~/.config/themes/ open for extra cloned themes)
 link_path "$REPO_DIR/config/themes/templates" "$HOME/.config/themes/templates"
 link_path "$REPO_DIR/config/themes/slate" "$HOME/.config/themes/slate"
+link_path "$REPO_DIR/config/themes/ember" "$HOME/.config/themes/ember"
+link_path "$REPO_DIR/config/themes/fjord" "$HOME/.config/themes/fjord"
 
 # Wire live-generated theme files into app config locations
 mkdir -p "$HOME/.local/state/themes/current"
@@ -99,57 +105,60 @@ link_path "$HOME/.local/state/themes/current/waybar.css" "$HOME/.config/waybar/c
 link_path "$HOME/.local/state/themes/current/mako.conf" "$HOME/.config/mako/config"
 link_path "$HOME/.local/state/themes/current/btop.theme" "$HOME/.config/btop/themes/synced.theme"
 
-# 3. Shell PATH & mise activation
-log "Configuring shell PATH and mise activation"
-export PATH="$HOME/.local/bin:$PATH"
-ensure_line 'export PATH="$HOME/.local/bin:$PATH"' "$HOME/.bashrc"
-ensure_line 'command -v mise >/dev/null 2>&1 && eval "$(mise activate bash)"' "$HOME/.bashrc"
+# 3. Keep local shell customizations and Git identity outside this repository.
+log "Configuring interactive Bash and Git defaults"
+export PATH="$HOME/.local/bin:$HOME/.bun/bin:$PATH"
+link_path "$REPO_DIR/config/bash/interactive.bash" "$HOME/.config/bash/arch-dots.bash"
+ensure_line 'source "$HOME/.config/bash/arch-dots.bash"' "$HOME/.bashrc"
+for setting in init.defaultBranch=main core.editor=nvim fetch.prune=true; do
+  key=${setting%%=*}
+  git config --global --get "$key" >/dev/null || git config --global "$key" "${setting#*=}"
+done
 if [[ -f "$HOME/.zshrc" ]]; then
   ensure_line 'export PATH="$HOME/.local/bin:$PATH"' "$HOME/.zshrc"
   ensure_line 'command -v mise >/dev/null 2>&1 && eval "$(mise activate zsh)"' "$HOME/.zshrc"
 fi
 
 # 4. Apply initial theme so all sourced theme files exist before first Hyprland boot
-log "Applying starter theme (slate)"
-"$HOME/.local/bin/theme-set" slate
+theme=fjord
+if [[ -s "$HOME/.local/state/themes/current/name" ]]; then
+  theme=$(<"$HOME/.local/state/themes/current/name")
+fi
+log "Applying theme ($theme)"
+"$HOME/.local/bin/theme-set" "$theme"
 
 # 5. Configure greetd + system services
 if ! $SKIP_PACKAGES; then
-  log "Configuring greetd (tuigreet -> Hyprland) and enabling services"
-  HYPR_CMD="Hyprland"
-  if command -v start-hyprland >/dev/null 2>&1; then
-    HYPR_CMD="start-hyprland"
-  fi
-
-  sudo tee /etc/greetd/config.toml >/dev/null <<EOF
-[terminal]
-vt = 1
-
-[default_session]
-command = "tuigreet --time --remember --cmd ${HYPR_CMD}"
-user = "greeter"
-EOF
-
+  log "Configuring greetd (ReGreet -> Hyprland) and enabling services"
+  "$REPO_DIR/bin/install-login"
   sudo systemctl enable greetd bluetooth NetworkManager
   sudo systemctl start bluetooth NetworkManager || true
 fi
 
 # 6. Dev & AI tooling (mise runtimes, oh-my-pi, tern, Antigravity CLI, Codex CLI, yay)
 if ! $SKIP_DEV; then
-  if command -v mise >/dev/null 2>&1; then
-    log "Installing Node, Bun, Go, Rust, and oh-my-pi via mise"
-    mise use -g node@lts bun@latest go@latest rust@latest
-    mise use -g oh-my-pi@latest || echo "Note: oh-my-pi via mise failed; try: bun install -g @oh-my-pi/pi-coding-agent"
-    eval "$(mise activate bash)" || true
+  if ! command -v mise >/dev/null 2>&1; then
+    curl -fsSL https://mise.run | sh
+  fi
+  log "Installing Node, Bun, Go, Rust, GitHub CLI and oh-my-pi"
+  mise use -g node@lts bun@latest go@latest rust@latest gh@latest
+  if ! command -v omp >/dev/null 2>&1; then
+    mise exec -- bun install -g @oh-my-pi/pi-coding-agent
+  fi
+  if [[ ! -e "$HOME/.config/nvim" && ! -L "$HOME/.config/nvim" ]]; then
+    git clone https://github.com/nick3842/lazyvim-config.git "$HOME/.config/nvim"
   fi
 
   if ! command -v yay >/dev/null 2>&1 && command -v pacman >/dev/null 2>&1; then
     log "Building yay (AUR helper) natively for aarch64"
     sudo pacman -S --needed --noconfirm go
-    rm -rf /tmp/yay-build
-    git clone https://aur.archlinux.org/yay.git /tmp/yay-build
-    (cd /tmp/yay-build && makepkg -si --noconfirm)
-    rm -rf /tmp/yay-build
+    (
+      build_dir=$(mktemp -d)
+      trap 'rm -rf "$build_dir"' EXIT
+      git clone https://aur.archlinux.org/yay.git "$build_dir"
+      cd "$build_dir"
+      makepkg -si --noconfirm
+    )
   fi
 
   if ! command -v tern >/dev/null 2>&1; then
@@ -168,10 +177,27 @@ if ! $SKIP_DEV; then
   fi
 fi
 
+# Derive associations from the installed Tern version, not a copy of mimeapps.list.
+tern_entry="$HOME/.local/share/applications/so.stencil.tern.open.desktop"
+if [[ -f "$tern_entry" ]]; then
+  mkdir -p "$HOME/.config/xfce4"
+  helpers="$HOME/.config/xfce4/helpers.rc"
+  if [[ ! -f "$helpers" ]] || ! grep -q '^TerminalEmulator=' "$helpers"; then
+    ensure_line 'TerminalEmulator=so.stencil.tern' "$helpers"
+  fi
+  while IFS= read -r mime; do
+    [[ -z "$mime" ]] || gio mime "$mime" so.stencil.tern.open.desktop >/dev/null
+  done < <(sed -n 's/^MimeType=//p' "$tern_entry" | tr ';' '\n')
+fi
+if command -v omp >/dev/null 2>&1; then
+  omp config set theme.dark arch-dots
+fi
+
 log "Setup complete!"
+if $SKIP_PACKAGES; then exit 0; fi
 cat <<'EOF'
 Next steps:
-  1. Clone your existing Neovim config into ~/.config/nvim
+  1. Authenticate GitHub locally for private Neovim plugins before launching nvim.
   2. Download desktop apps (Linux ARM64):
      - Antigravity Desktop: https://antigravity.google
      - Codex Desktop:       https://chatgpt.com/download

@@ -1,0 +1,6 @@
+[terminal]
+vt = 1
+
+[default_session]
+command = "dbus-run-session -- sway --config /etc/greetd/arch-dots/sway.conf"
+user = "greeter"

@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$(realpath "$0")")/.."
+base=/etc/greetd
+backup=$base/config.toml.before-arch-dots
+if [[ ${1:-} == --restore ]]; then
+  sudo install -m644 "$backup" "$base/config.toml.new"
+  sudo mv -T "$base/config.toml.new" "$base/config.toml"
+  echo 'Previous greeter restored for next login.'
+  exit 0
+fi
+for cmd in sway swaymsg regreet dbus-run-session start-hyprland; do command -v "$cmd" >/dev/null; done
+[[ -r /usr/share/wayland-sessions/hyprland.desktop ]]
+css=$HOME/.local/state/themes/current/regreet.css
+[[ -s $css ]]
+if [[ ! -e $backup ]]; then sudo cp -p "$base/config.toml" "$backup"; fi
+sudo install -d -m755 "$base/arch-dots"
+sudo install -m644 config/greetd/{sway.conf,regreet.toml} "$css" config/themes/fjord/backgrounds/blue-hour.png "$base/arch-dots/"
+# Seed ReGreet's selection, never an authentication bypass. Keep later choices.
+if [[ ! -e /var/lib/regreet/state.toml ]]; then
+  printf 'last_user = "%s"\n[user_to_last_sess]\n"%s" = "Hyprland"\n' "$(id -un)" "$(id -un)" |
+    sudo -u greeter sh -C -c 'cat > /var/lib/regreet/state.toml'
+fi
+sudo -u greeter test -r "$base/arch-dots/blue-hour.png"
+sudo install -m644 config/greetd/config.toml "$base/config.toml.new"
+sudo mv -T "$base/config.toml.new" "$base/config.toml"
+echo 'Graphical greeter ready for next login. Restore with ~/arch-dots/bin/install-login --restore'

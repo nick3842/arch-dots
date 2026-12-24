@@ -11,10 +11,10 @@ cd ~/arch-dots
 ./setup.sh
 ```
 
-Reboot when finished—`greetd` + `tuigreet` will launch straight into Hyprland with the `slate` theme active.
+Reboot when finished. ReGreet opens Hyprland after authentication. The login screen uses the Fjord wallpaper and a system copy of the selected palette. Run `~/arch-dots/bin/install-login` after a theme change to refresh that copy, or add `--restore` to return to your previous greeter. Hyprlock follows theme changes automatically.
 
 ### Useful `setup.sh` Flags
-- `./setup.sh --skip-packages` — only re-link configs and re-apply the current theme.
+- `./setup.sh --skip-packages` — password-free refresh: link configs, apply the last theme (Fjord on first use), set shell and Git defaults and connect installed Tern and OMP. Skips package installation, system services, the boot greeter and development downloads.
 - `./setup.sh --skip-dev` — install Hyprland + desktop plumbing only (skip `yay`, `mise` runtimes, `oh-my-pi`, `tern`, CLI installers).
 
 ---
@@ -23,20 +23,29 @@ Reboot when finished—`greetd` + `tuigreet` will launch straight into Hyprland 
 
 | Keys | Action |
 | :--- | :--- |
-| `Super + Return` | Open `tern` |
+| `Super + Return` | Open `tern` if installed, otherwise `foot` |
+| `Super + B` | Chromium |
+| `Super + E` | Thunar or Neovim file browser |
+| `Super + Shift + arrows` | Move window |
 | `Super + Shift + Return` | Open `foot` (fallback terminal) |
-| `Super + Space` | App launcher (`fuzzel`) |
+| `Super + Space` | App launcher (`rofi`) |
+| `Super + Shift + V` | Search session clipboard history and copy a selection |
+| `Super + Shift + C` | Copy the color under the pointer |
+| `Super + Shift + A` | Select a region and annotate it in Swappy |
+| `Super + ,` | Settings, including clearing clipboard history |
+| `Super + Escape` | Lock, suspend, log out, restart or power off |
 | `Super + T` | Live theme picker (`theme-picker`) |
+| `Super + D` | Show desktop / return to previous workspace |
 | `Super + Q` | Close active window |
 | `Super + F` | Toggle fullscreen |
 | `Super + Shift + S` | Region screenshot to clipboard |
 | `Super + H/J/K/L` | Focus left/down/up/right |
-| `Super + 1..5` | Switch workspace |
-| `Super + Shift + 1..5` | Move window to workspace |
+| `Super + 1..9, 0` | Switch workspace |
+| `Super + Shift + 1..9, 0` | Move window to workspace |
 | `Super + Shift + L` | Lock screen (`hyprlock`) |
 | `Super + Shift + E` | Exit Hyprland |
 
-MacBook volume, display brightness, keyboard backlight, and media keys are pre-bound.
+Caps Lock acts as Ctrl. Repeat starts after 250 ms at 40 keys/second. MacBook volume, display brightness, keyboard backlight, and media keys are pre-bound.
 
 ---
 
@@ -49,7 +58,9 @@ git clone https://github.com/<user>/omarchy-<name>-theme ~/.config/themes/<name>
 theme-set <name>
 ```
 
-Or press `Super + T` to switch themes interactively via `fuzzel`. Your Neovim config (`~/.config/nvim`) is intentionally left untouched.
+Or press `Super + T` to switch between Fjord, Ember, Slate and any additional themes. Neovim keeps its own colorscheme.
+
+For OMP, select `arch-dots` with `omp config set theme.dark arch-dots`. In Tern, use Settings → Appearance → Follow omp. Both then use the desktop palette, including the terminal ANSI colors.
 
 To sync another app later, add a `*.tpl` file to `config/themes/templates/` and run `theme-set <name>`.
 
@@ -57,7 +68,7 @@ To sync another app later, add a `*.tpl` file to `config/themes/templates/` and 
 
 ## Remaining Manual Steps After First Boot
 
-1. **Neovim:** Clone your existing Neovim config into `~/.config/nvim`.
+1. **Neovim:** Full setup clones [lazyvim-config](https://github.com/nick3842/lazyvim-config) only if `~/.config/nvim` is absent. Authenticate locally with `gh auth login` and `gh auth setup-git` before starting Neovim to fetch private plugins. No credentials are included here.
 2. **Antigravity Desktop:** Download the Linux ARM64 build from `https://antigravity.google`.
 3. **Codex Desktop:** Download the Arch Linux ARM64 package from `https://chatgpt.com/download`.
 4. **Spotify (ARM64):**
