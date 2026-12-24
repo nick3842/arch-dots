@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Clipboard History
+Comment=Search and copy recent clipboard items
+Exec=arch-clipboard
+Icon=edit-paste
+Terminal=false
+Categories=Utility;
+Keywords=Cliphist;Copy;Paste;
+StartupWMClass=org.archdots.Clipboard

@@ -1,0 +1,261 @@
+import { Skin } from "skin.slint";
+
+export struct Appointment { title: string, time: string, source: string, uid: string }
+export struct CalendarDay { number: string, month: int, label: string, today: bool, events: [Appointment] }
+
+component Press inherits FocusScope {
+    in property <string> label;
+    in property <bool> selected;
+    in property <bool> filled;
+    callback clicked;
+    callback reveal;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { root.clicked(); }
+    focus-gained(reason) => { root.reveal(); }
+    key-pressed(event) => {
+        if (event.text == Key.Space || event.text == Key.Return) {
+            root.clicked(); return accept;
+        }
+        reject
+    }
+    Rectangle {
+        border-radius: 11px;
+        background: root.selected ? Skin.selected : root.filled ? Skin.panel : transparent;
+        border-width: root.has-focus ? 2px : root.selected ? 1px : 0px;
+        border-color: root.has-focus ? Skin.accent : Skin.accent.with-alpha(0.28);
+        animate background { duration: 110ms; }
+        Rectangle {
+            border-radius: 11px;
+            background: Skin.fg.with-alpha(touch.pressed ? 0.13 : touch.has-hover ? 0.07 : 0);
+            animate background { duration: 90ms; }
+        }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    @children
+}
+
+component Button inherits Press {
+    height: 34px;
+    preferred-width: caption.preferred-width + 26px;
+    filled: true;
+    caption := Text {
+        text: root.label;
+        color: root.selected ? Skin.accent : Skin.fg;
+        font-weight: 600;
+        font-size: 14px;
+        horizontal-alignment: center;
+        overflow: elide;
+    }
+}
+
+component Arrow inherits Press {
+    in property <bool> next;
+    label: next ? "Next" : "Previous";
+    width: 34px;
+    height: 34px;
+    Path {
+        x: 8px; y: 8px; width: 18px; height: 18px;
+        viewbox-width: 18; viewbox-height: 18;
+        stroke: Skin.fg; stroke-width: 1.8px; stroke-line-cap: round; stroke-line-join: round;
+        commands: root.next ? "M7 4L12 9L7 14" : "M11 4L6 9L11 14";
+    }
+}
+
+export component CalendarWindow inherits Window {
+    in property <[CalendarDay]> days;
+    in property <int> first;
+    in property <int> count;
+    in property <int> index;
+    in property <int> month;
+    in property <int> generation;
+    in property <string> heading;
+    in property <string> status;
+    in property <bool> google;
+    in-out property <bool> week;
+    callback navigate(int, int, bool, bool);
+    callback open(string);
+    private property <CalendarDay> chosen: days[index];
+    private property <bool> compact: self.width < 690px;
+    private property <length> pad: self.width < 800px ? 12px : 20px;
+    private property <[string]> names: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    private property <bool> returning;
+    title: "Calendar";
+    no-frame: true;
+    preferred-width: 980px;
+    preferred-height: 670px;
+    min-width: 360px;
+    min-height: compact ? 510px : 360px;
+    default-font-family: "Adwaita Sans";
+    default-font-size: 15px;
+    background: Skin.bg;
+    forward-focus: keys;
+    function go(delta: int, page: int, today: bool) {
+        keys.focus();
+        root.navigate(delta, page, today, false);
+        list.content-y = 0px;
+    }
+    function change-view(value: bool) {
+        root.week = value;
+        root.go(0, 0, false);
+    }
+    function launch(action: string) {
+        keys.focus();
+        root.returning = true;
+        root.open(action);
+    }
+    keys := FocusScope {
+        focus-on-tab-navigation: false;
+        focus-gained(reason) => {
+            if (reason == FocusReason.window-activation && root.returning) {
+                root.returning = false;
+                root.navigate(0, 0, false, true);
+            }
+        }
+        capture-key-pressed(event) => {
+            if (event.text == Key.Escape) { root.close(); }
+            else if (event.text == Key.LeftArrow) { root.go(-1, 0, false); }
+            else if (event.text == Key.RightArrow) { root.go(1, 0, false); }
+            else if (event.text == Key.UpArrow) { root.go(root.week ? -1 : -7, 0, false); }
+            else if (event.text == Key.DownArrow) { root.go(root.week ? 1 : 7, 0, false); }
+            else if (event.text == Key.PageUp) { root.go(0, -1, false); }
+            else if (event.text == Key.PageDown) { root.go(0, 1, false); }
+            else if (event.text == Key.Home || event.text == "t") { root.go(0, 0, true); }
+            else if (event.text == "w" || event.text == "m") { root.change-view(event.text == "w"); }
+            else if (event.text == "n") { root.launch("new"); }
+            else if (event.text == Key.F5 || event.text == "r") { root.navigate(0, 0, false, true); }
+            else { return reject; }
+            accept
+        }
+        key-pressed(event) => {
+            if (event.text == Key.Return) { root.launch("day"); return accept; }
+            reject
+        }
+        bar := WindowMoveArea {
+            x: root.pad; y: 12px; width: parent.width - 2 * root.pad;
+            height: root.compact ? 76px : 34px;
+            Text {
+                text: root.heading; color: Skin.fg; font-weight: 700;
+                font-size: root.width < 850px ? 20px : 24px;
+                x: 0px; y: 0px; height: 34px; width: prev.x - 3px; overflow: elide;
+                vertical-alignment: center;
+            }
+            prev := Arrow { x: today.x - 36px; y: 0px; clicked => { root.go(0, -1, false); } }
+            today := Button {
+                x: next.x - self.width - 2px; y: 0px; width: 66px; label: "Today";
+                clicked => { root.go(0, 0, true); }
+            }
+            next := Arrow {
+                x: (root.compact ? parent.width : views.x - 14px) - self.width;
+                y: 0px;
+                next: true; clicked => { root.go(0, 1, false); }
+            }
+            views := Rectangle {
+                width: 150px; height: 34px; background: Skin.panel; border-radius: 11px;
+                x: root.compact ? 0px : add.x - self.width - 14px;
+                y: root.compact ? 42px : 0px;
+                Button { x: 0px; width: 75px; label: "Month"; selected: !root.week; clicked => { root.change-view(false); } }
+                Button { x: 75px; width: 75px; label: "Week"; selected: root.week; clicked => { root.change-view(true); } }
+            }
+            add := Button {
+                x: parent.width - self.width; y: views.y; width: 117px;
+                label: "+  New event"; selected: true; clicked => { root.launch("new"); }
+            }
+        }
+        grid := Rectangle {
+            x: root.pad; y: bar.y + bar.height + 14px;
+            width: root.compact ? parent.width - root.pad * 2 : agenda.x - self.x - 14px;
+            height: root.compact ? (parent.height - self.y - 54px) * 0.55 : parent.height - self.y - 58px;
+            background: Skin.panel; border-radius: 18px;
+            private property <length> cell-w: (self.width - 16px) / (root.week ? 1 : 7);
+            private property <length> top: root.week ? 8px : 32px;
+            private property <length> cell-h: (self.height - self.top - 8px) / (root.week ? 7 : 6);
+            for name[i] in root.names : Text {
+                visible: !root.week; text: name; font-size: 13px; color: Skin.secondary;
+                x: 8px + i * grid.cell-w; y: 3px; width: grid.cell-w; height: 29px;
+                horizontal-alignment: center; font-weight: 600;
+            }
+            for day[i] in root.days : Press {
+                x: 9px + (root.week ? 0 : Math.mod(i, 7)) * grid.cell-w;
+                y: grid.top + 1px + (root.week ? i : Math.floor(i / 7)) * grid.cell-h;
+                width: grid.cell-w - 2px; height: grid.cell-h - 2px;
+                focus-on-tab-navigation: false;
+                selected: i == root.index; label: day.label;
+                clicked => { root.go(i - root.index, 0, false); }
+                if root.week : Text { x: 12px; width: 37px; text: root.names[i]; color: Skin.secondary; font-size: 13px; }
+                number := Rectangle {
+                    width: min(32px, parent.height - 2px); height: self.width;
+                    x: root.week ? 50px : (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2 - (!root.week && parent.height > 42px ? 4px : 0px);
+                    background: day.today ? Skin.accent : transparent; border-radius: self.width / 2;
+                    Text {
+                        text: day.number; horizontal-alignment: center;
+                        font-size: grid.cell-h < 42px ? 14px : 17px;
+                        font-weight: day.today || i == root.index ? 700 : 500;
+                        color: day.today ? Skin.bg : i == root.index ? Skin.accent : root.week || day.month == root.month ? Skin.fg : Skin.muted;
+                    }
+                }
+                if !root.week && day.events.length > 0 : Rectangle {
+                    width: 5px; height: 5px; border-radius: 3px; background: Skin.accent;
+                    x: (parent.width - self.width) / 2 + (parent.height > 42px ? 0px : 16px);
+                    y: parent.height > 42px ? parent.height / 2 + 15px : (parent.height - self.height) / 2;
+                }
+                if root.week && day.events.length > 0 : Text {
+                    x: 94px; width: parent.width - 137px; overflow: elide;
+                    color: Skin.fg; font-size: 14px; text: day.events[0].time + "   " + day.events[0].title;
+                }
+                if root.week && day.events.length > 1 : Text {
+                    x: parent.width - 40px; width: 37px; color: Skin.accent; font-size: 13px;
+                    text: "+" + (day.events.length - 1);
+                }
+            }
+        }
+        agenda := Rectangle {
+            width: root.compact ? parent.width - root.pad * 2 : clamp(parent.width * 0.32, 246px, 390px);
+            x: parent.width - self.width - root.pad;
+            y: root.compact ? grid.y + grid.height + 10px : grid.y;
+            height: parent.height - self.y - 58px;
+            background: Skin.panel; border-radius: 18px;
+            Text {
+                x: 16px; y: 0px; width: parent.width - 32px; height: 49px; vertical-alignment: center;
+                text: root.chosen.label; font-size: 17px; font-weight: 700; color: Skin.fg; overflow: elide;
+            }
+            list := Flickable {
+                x: 6px; y: 49px; height: parent.height - self.y - 6px; width: parent.width - 12px;
+                content-width: self.width; content-height: max(self.height, root.chosen.events.length * 84px);
+                mouse-drag-pan-enabled: false;
+                for entry[i] in root.chosen.events : Press {
+                    width: list.width; height: 82px; y: i * 84px;
+                    label: entry.time + " " + entry.title + " " + entry.source;
+                    clicked => { root.launch(entry.uid); }
+                    reveal => {
+                        if (self.y + list.content-y < 0px) { list.content-y = -self.y; }
+                        else if (self.y + self.height + list.content-y > list.height) { list.content-y = list.height - self.y - self.height; }
+                    }
+                    Rectangle { x: 9px; y: 11px; width: 3px; height: 60px; border-radius: 2px; background: Skin.accent; }
+                    Text { x: 22px; y: 9px; height: 20px; text: entry.time; color: Skin.accent; font-size: 13px; font-weight: 600; }
+                    Text { x: 22px; y: 29px; width: parent.width - 32px; height: 23px; text: entry.title; overflow: elide; color: Skin.fg; font-weight: 600; }
+                    Text { x: 22px; y: 52px; width: parent.width - 32px; height: 20px; text: entry.source; overflow: elide; color: Skin.secondary; font-size: 13px; }
+                }
+            }
+            if root.chosen.events.length == 0 : Text {
+                x: 8px; width: parent.width - 16px; y: 35px; height: parent.height - 44px;
+                text: root.status == "" ? "No events scheduled" : root.status;
+                wrap: word-wrap; color: Skin.secondary; horizontal-alignment: center; vertical-alignment: center; font-size: 14px;
+            }
+        }
+        accounts := Button {
+            x: root.pad; y: parent.height - 46px; width: root.google ? 145px : 158px;
+            label: root.google ? "Online Accounts" : "Connect Google";
+            clicked => { root.launch("accounts"); }
+        }
+        if root.chosen.events.length > 0 : Text {
+            x: accounts.x + accounts.width + 10px; y: accounts.y; height: 34px;
+            width: max(0px, external.x - self.x - 6px); text: root.status; color: Skin.secondary; overflow: elide; font-size: 13px;
+        }
+        external := Button {
+            x: parent.width - self.width - root.pad; y: accounts.y; width: 131px;
+            label: "Open day  ↗"; clicked => { root.launch("day"); }
+        }
+    }
+}

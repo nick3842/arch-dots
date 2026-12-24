@@ -1,0 +1,279 @@
+import { Skin } from "skin.slint";
+export struct Device { ready: bool, on: bool, level: int }
+
+component Icon inherits Path {
+    width: 21px;
+    height: 21px;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    stroke: Skin.fg;
+    stroke-width: 1.8px;
+    stroke-line-cap: round;
+    stroke-line-join: round;
+}
+
+component Action inherits FocusScope {
+    in property <string> label;
+    in property <bool> active;
+    in property <color> base: transparent;
+    callback activate;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { root.activate(); }
+    focus-lost(reason) => {
+        if (reason == FocusReason.window-activation && Skin.entered) { Skin.lost-activation(); }
+    }
+    key-pressed(event) => {
+        if (event.text == Key.Return || event.text == Key.Space) { root.activate(); return accept; }
+        reject
+    }
+    Rectangle {
+        border-radius: 14px;
+        background: touch.pressed ? Skin.accent.with-alpha(0.32) : touch.has-hover ? Skin.accent.with-alpha(0.18) : root.active ? Skin.selected : root.base;
+        border-width: root.has-focus ? 2px : 0px;
+        border-color: Skin.accent;
+        animate background { duration: 110ms; }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        changed has-hover => { if (self.has-hover) { Skin.entered = true; } }
+        clicked => { root.focus(); root.activate(); }
+    }
+    @children
+}
+
+component Tile inherits Action {
+    in property <Device> device;
+    in property <string> symbol;
+    enabled: device.ready;
+    active: device.on;
+    base: Skin.panel;
+    horizontal-stretch: 1;
+    HorizontalLayout {
+        padding-left: 16px;
+        spacing: 12px;
+        Rectangle {
+            width: 21px;
+            Icon { commands: root.symbol; stroke: root.active ? Skin.accent : Skin.secondary; }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            Text { text: root.label; color: Skin.fg; font-weight: 600; }
+            Text { text: !root.device.ready ? "Unavailable" : root.active ? "On" : "Off"; color: Skin.secondary; font-size: 13px; }
+        }
+    }
+}
+
+component Meter inherits FocusScope {
+    in property <int> level;
+    in property <int> low;
+    in property <string> label;
+    callback adjust(int);
+    accessible-role: slider;
+    accessible-label: label;
+    accessible-value: "\{level}";
+    accessible-action-increment => { root.set(root.level + 5); }
+    accessible-action-decrement => { root.set(root.level - 5); }
+    function set(value: int) { root.adjust(clamp(value, root.low, 100)); }
+    focus-lost(reason) => {
+        if (reason == FocusReason.window-activation && Skin.entered) { Skin.lost-activation(); }
+    }
+    key-pressed(event) => {
+        if (event.text == Key.LeftArrow || event.text == Key.DownArrow) { root.set(root.level - 5); }
+        else if (event.text == Key.RightArrow || event.text == Key.UpArrow) { root.set(root.level + 5); }
+        else if (event.text == Key.Home) { root.set(root.low); }
+        else if (event.text == Key.End) { root.set(100); }
+        else { return reject; }
+        accept
+    }
+    private property <length> position: (self.width - 16px) * clamp((level - low) / (100 - low), 0, 1);
+    Rectangle {
+        x: 8px;
+        width: parent.width - 16px;
+        height: 6px;
+        border-radius: 3px;
+        background: Skin.fg.with-alpha(0.12);
+        Rectangle { x: 0; width: root.position; background: Skin.accent; border-radius: 3px; }
+    }
+    Rectangle {
+        x: root.position;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: drag.pressed || drag.has-hover ? Skin.fg : Skin.accent;
+        border-width: root.has-focus ? 3px : 0px;
+        border-color: Skin.fg;
+        animate background { duration: 100ms; }
+    }
+    drag := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        changed has-hover => { if (self.has-hover) { Skin.entered = true; } }
+        function update() { root.set(round(root.low + (100 - root.low) * ((self.mouse-x - 8px) / (self.width - 16px)))); }
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) { root.focus(); self.update(); }
+        }
+        moved => { if (self.pressed) { self.update(); } }
+        scroll-event(event) => { root.set(root.level + (event.delta-y > 0px ? 5 : -5)); accept }
+    }
+}
+
+component LevelRow inherits Rectangle {
+    in property <Device> device;
+    in property <string> label;
+    in property <string> symbol;
+    in property <bool> display;
+    callback change(int);
+    callback settings;
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 16px;
+        spacing: 9px;
+        Action {
+            width: 40px;
+            height: 40px;
+            enabled: root.display || root.device.ready;
+            label: root.display ? "Display settings" : (root.device.on ? "Mute " : "Unmute ") + root.label;
+            activate => { if (root.display) { root.settings(); } else { root.change(-1); } }
+            Icon {
+                commands: root.symbol;
+                stroke: root.device.on ? Skin.accent : Skin.secondary;
+            }
+            if !root.display && !root.device.on : Icon { commands: "M3 3L21 21"; stroke: Skin.fg; }
+        }
+        VerticalLayout {
+            alignment: center;
+            Action {
+                height: 30px;
+                label: root.label + " settings";
+                activate => { root.settings(); }
+                HorizontalLayout {
+                    padding-left: 7px;
+                    padding-right: 7px;
+                    Text { text: root.label; vertical-alignment: center; font-weight: 600; color: Skin.fg; }
+                    Text { horizontal-alignment: right; vertical-alignment: center; color: Skin.secondary; font-size: 13px;
+                        text: !root.device.ready ? "Unavailable" : !root.device.on ? "Muted" : "\{root.device.level}%"; }
+                }
+            }
+            Meter {
+                height: 28px;
+                enabled: root.device.ready;
+                opacity: root.device.on ? 1 : 0.45;
+                label: root.label;
+                level: root.device.level;
+                low: root.display ? 2 : 0;
+                adjust(v) => { root.change(v); }
+            }
+        }
+    }
+}
+
+export component ControlCenter inherits Window {
+    in property <[Device]> devices;
+    in property <string> battery;
+    in property <string> error;
+    callback change(int, int);
+    callback settings(int);
+    title: "Control Center";
+    no-frame: true;
+    preferred-width: 410px;
+    min-height: 526px;
+    preferred-height: 526px;
+    default-font-family: "Adwaita Sans";
+    default-font-size: 15px;
+    background: Skin.bg;
+    forward-focus: keys;
+    keys := FocusScope {
+        focus-on-tab-navigation: false;
+        focus-lost(reason) => {
+            if (reason == FocusReason.window-activation && Skin.entered) { root.close(); }
+        }
+        capture-key-pressed(event) => {
+            if (event.text == Key.Escape) { root.close(); return accept; }
+            reject
+        }
+        TouchArea { changed has-hover => { if (self.has-hover) { Skin.entered = true; } } }
+        VerticalLayout {
+            padding: 18px;
+            spacing: 10px;
+            HorizontalLayout {
+                height: 40px;
+                padding-left: 4px;
+                Text { text: "Control Center"; vertical-alignment: center; font-size: 21px; font-weight: 700; color: Skin.fg; }
+                Action {
+                    width: 40px; label: "System Settings";
+                    activate => { root.settings(0); }
+                    Icon { commands: "M3 6H8 M12 6H21 M3 12H14 M18 12H21 M3 18H6 M10 18H21 M8 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0 M14 12a2 2 0 1 0 4 0a2 2 0 1 0 -4 0 M6 18a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"; }
+                }
+                Action {
+                    width: 40px; label: "Close"; activate => { root.close(); }
+                    Icon { commands: "M6 6L18 18M18 6L6 18"; }
+                }
+            }
+            HorizontalLayout {
+                height: 82px;
+                spacing: 10px;
+                Tile {
+                    label: "Wi-Fi"; device: root.devices[0]; activate => { root.change(0,-1); }
+                    symbol: "M2 8Q12 -1 22 8M5 12Q12 5 19 12M8 16Q12 12 16 16M11.5 20L12.5 20";
+                }
+                Tile {
+                    label: "Bluetooth"; device: root.devices[1]; activate => { root.change(1,-1); }
+                    symbol: "M5 6L18 17L11 22V2L18 7L5 18";
+                }
+            }
+            Action {
+                height: 60px;
+                enabled: root.devices[5].ready;
+                active: root.devices[5].on;
+                base: Skin.panel;
+                label: "Do Not Disturb"; activate => { root.change(5,-1); }
+                HorizontalLayout {
+                    padding-left: 16px; padding-right: 16px; spacing: 12px;
+                    Rectangle {
+                        width: 21px;
+                        Icon { commands: "M20 15A9 9 0 0 1 9 4A9 9 0 1 0 20 15Z"; stroke: root.devices[5].on ? Skin.accent : Skin.secondary; }
+                    }
+                    Text { text: "Do Not Disturb"; vertical-alignment: center; color: Skin.fg; font-weight: 600; }
+                    Text { horizontal-alignment: right; vertical-alignment: center; text: !root.devices[5].ready ? "Unavailable" : root.devices[5].on ? "On" : "Off"; color: Skin.secondary; }
+                }
+            }
+            Rectangle {
+                background: Skin.panel;
+                border-radius: 16px;
+                vertical-stretch: 1;
+                VerticalLayout {
+                    padding-top: root.error == "" ? 12px : 8px;
+                    padding-bottom: root.error == "" ? 12px : 8px;
+                    spacing: root.error == "" ? 16px : 4px;
+                    LevelRow {
+                        label: "Volume"; device: root.devices[2]; symbol: "M3 9H7L13 4V20L7 15H3Z M16 8Q20 12 16 16 M19 5Q26 12 19 19";
+                        change(v) => { root.change(2,v); } settings => { root.settings(7); }
+                    }
+                    LevelRow {
+                        label: "Microphone"; device: root.devices[3]; symbol: "M9 5A3 3 0 0 1 15 5V11A3 3 0 0 1 9 11Z M5 10A7 7 0 0 0 19 10M12 17V22M9 22H15";
+                        change(v) => { root.change(3,v); } settings => { root.settings(7); }
+                    }
+                    LevelRow {
+                        label: "Brightness"; display: true; device: root.devices[4]; symbol: "M7 12A5 5 0 1 0 17 12A5 5 0 1 0 7 12M12 1V3M12 21V23M1 12H3M21 12H23M4 4L5.5 5.5M18.5 18.5L20 20M4 20L5.5 18.5M18.5 5.5L20 4";
+                        change(v) => { root.change(4,v); } settings => { root.settings(1); }
+                    }
+                }
+            }
+            HorizontalLayout {
+                height: 38px;
+                Action {
+                    label: "Battery settings"; activate => { root.settings(8); }
+                    Text { text: root.battery; color: Skin.secondary; font-size: 13px; horizontal-alignment: center; }
+                }
+                Action {
+                    width: 138px; label: "Connections"; activate => { root.settings(6); }
+                    Text { text: "Connections  ›"; color: Skin.accent; font-weight: 600; horizontal-alignment: center; }
+                }
+            }
+            if root.error != "" : Text { height: 22px; color: Skin.fg; text: root.error; font-size: 13px; overflow: elide; }
+        }
+    }
+}

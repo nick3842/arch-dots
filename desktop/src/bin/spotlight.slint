@@ -1,0 +1,193 @@
+import { Skin } from "skin.slint";
+
+export struct Hit { title: string, detail: string, verb: string, symbol: string, icon: image }
+
+component Glyph inherits Path {
+    width: 20px;
+    height: 20px;
+    stroke: Skin.accent;
+    stroke-width: 1.7px;
+    stroke-line-cap: round;
+    stroke-line-join: round;
+    viewbox-width: 24;
+    viewbox-height: 24;
+}
+
+export component Spotlight inherits Window {
+    title: "Spotlight";
+    no-frame: true;
+    preferred-width: 650px;
+    preferred-height: 460px;
+    background: Skin.bg;
+    default-font-family: "Adwaita Sans";
+    default-font-size: 14px;
+    forward-focus: query;
+    in property <[Hit]> results;
+    in property <string> status;
+    in-out property <int> mode;
+    out property <string> search-text: query.text;
+    private property <int> current;
+    private property <length> stride: 56px;
+    callback search;
+    callback activate(int, bool);
+
+    function refresh() {
+        root.current = 0;
+        list.content-y = 0px;
+        root.search();
+    }
+    function change-mode(index: int) {
+        if (root.mode != index) {
+            root.mode = index;
+            query.text = "";
+            root.refresh();
+        }
+        query.focus();
+    }
+    function navigate(delta: int) {
+        if (root.results.length > 0) {
+            root.current = delta == -1 && root.current == 0 ? root.results.length - 1 :
+                delta == 1 && root.current == root.results.length - 1 ? 0 :
+                clamp(root.current + delta, 0, root.results.length - 1);
+            list.content-y = clamp(list.content-y, -root.current * root.stride,
+                list.height - (root.current + 1) * root.stride);
+        }
+    }
+
+    header := Rectangle {
+        x: 14px;
+        y: 14px;
+        height: 52px;
+        width: parent.width - 28px;
+        border-radius: 14px;
+        background: Skin.panel;
+        border-width: 1px;
+        border-color: Skin.accent.with-alpha(0.38);
+        Glyph {
+            x: 16px;
+            y: 16px;
+            commands: "M10 3C19.5 3 19.5 17 10 17C.5 17 .5 3 10 3M15 15L21 21";
+        }
+        field := Rectangle {
+            x: 48px;
+            width: parent.width - 108px;
+            clip: true;
+            if query.text == "" : Text {
+                x: 0px;
+                width: parent.width;
+                color: Skin.secondary;
+                font-size: 18px;
+                overflow: elide;
+                text: root.mode == 2 ? "Search clipboard history" : root.mode == 1 ? "Find files and folders in Home" : "Search apps and actions, or calculate";
+            }
+            query := TextInput {
+                private property <length> shift;
+                x: min(0px, max(field.width - self.width - self.text-cursor-width, self.shift));
+                width: max(field.width - self.text-cursor-width, self.preferred-width);
+                height: parent.height;
+                vertical-alignment: center;
+                color: Skin.fg;
+                font-size: 18px;
+                selection-background-color: Skin.accent;
+                selection-foreground-color: Skin.bg;
+                accessible-label: "Search Spotlight";
+                cursor-position-changed(position) => {
+                    self.shift = clamp(self.shift, -position.x, field.width - self.text-cursor-width - position.x);
+                }
+                changed has-focus => { if (!self.has-focus) { root.close(); } }
+                edited => { root.refresh(); }
+                key-pressed(event) => {
+                    if (event.text == Key.Escape) { root.close(); }
+                    else if (event.text == Key.UpArrow) { root.navigate(-1); }
+                    else if (event.text == Key.DownArrow) { root.navigate(1); }
+                    else if (event.text == Key.PageDown) { root.navigate(6); }
+                    else if (event.text == Key.PageUp) { root.navigate(-6); }
+                    else if (event.text == Key.Tab) { root.change-mode(mod(root.mode + (event.modifiers.shift ? 2 : 1), 3)); }
+                    else if (event.text == Key.Return) {
+                        if (root.results.length > 0) { root.activate(root.current, event.modifiers.control); }
+                    }
+                    else { return reject; }
+                    accept
+                }
+            }
+        }
+        Rectangle {
+            x: parent.width - 51px;
+            y: 13px;
+            width: 38px;
+            height: 26px;
+            border-radius: 7px;
+            background: dismiss.has-hover ? Skin.selected : Skin.fg.with-alpha(0.06);
+            animate background { duration: 100ms; }
+            Text { text: "Esc"; font-size: 12px; color: Skin.secondary; }
+            dismiss := TouchArea { mouse-cursor: pointer; clicked => { root.close(); } }
+        }
+    }
+    list := Flickable {
+        x: 14px;
+        y: header.y + header.height + 8px;
+        width: root.width - 28px;
+        height: footer.y - self.y - 4px;
+        content-height: max(self.height, root.results.length * root.stride);
+        content-width: self.width;
+        mouse-drag-pan-enabled: false;
+        for hit[i] in root.results : Rectangle {
+            x: 0px;
+            y: i * root.stride;
+            width: list.width;
+            height: root.stride - 2px;
+            border-radius: 12px;
+            background: area.pressed ? Skin.accent.with-alpha(0.24) : i == root.current ? Skin.selected : area.has-hover ? Skin.fg.with-alpha(0.07) : transparent;
+            animate background { duration: 100ms; }
+            accessible-role: button;
+            accessible-label: hit.title;
+            accessible-action-default => { root.activate(i, false); }
+            if hit.icon.width > 0 : Image { x: 13px; y: 11px; width: 32px; height: 32px; source: hit.icon; image-fit: contain; }
+            if hit.icon.width == 0 : Rectangle {
+                x: 12px; y: 10px; width: 34px; height: 34px;
+                border-radius: 10px;
+                background: Skin.accent.with-alpha(0.11);
+                Glyph { x: 7px; y: 7px; commands: hit.symbol; }
+            }
+            Text {
+                x: 58px; y: 7px; width: parent.width - 145px; height: 21px;
+                text: hit.title; color: Skin.fg; font-size: 15px; font-weight: 600; overflow: elide;
+            }
+            Text {
+                x: 58px; y: 28px; width: parent.width - 145px; height: 18px;
+                text: hit.detail; color: Skin.secondary; font-size: 12px; overflow: elide;
+            }
+            if i == root.current || area.has-hover : Text {
+                x: parent.width - self.width - 16px;
+                text: hit.verb + "  ↵"; color: Skin.accent; font-size: 13px; font-weight: 600;
+            }
+            area := TouchArea { mouse-cursor: pointer; clicked => { root.activate(i, false); } }
+        }
+    }
+    if root.results.length == 0 : Text {
+        width: parent.width - 48px; text: root.status; color: Skin.secondary;
+        horizontal-alignment: center; wrap: word-wrap;
+    }
+    footer := Rectangle {
+        y: parent.height - 46px;
+        height: 46px;
+        background: Skin.panel;
+        HorizontalLayout {
+            x: 14px; y: 8px; height: 30px; width: self.preferred-width;
+            spacing: 4px;
+            for label[i] in ["Spotlight", "Files", "Clipboard"] : Rectangle {
+                preferred-width: caption.preferred-width + 24px;
+                border-radius: 9px;
+                background: root.mode == i ? Skin.selected : button.has-hover ? Skin.fg.with-alpha(0.07) : transparent;
+                animate background { duration: 100ms; }
+                caption := Text { text: label; color: root.mode == i ? Skin.accent : Skin.secondary; font-size: 13px; font-weight: 600; }
+                button := TouchArea { mouse-cursor: pointer; clicked => { root.change-mode(i); } }
+            }
+        }
+        Text {
+            x: 290px; width: parent.width - self.x - 20px;
+            horizontal-alignment: right; color: Skin.secondary; font-size: 12px; overflow: elide;
+            text: root.results.length > 0 && root.status != "" ? root.status : "Tab  Switch    ↑ ↓  Navigate    Ctrl ↵  Copy";
+        }
+    }
+}

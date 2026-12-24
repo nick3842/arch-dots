@@ -80,8 +80,11 @@ log "Linking bin scripts and ~/.config files"
 for tool in theme-set theme-picker desktop-menu spotify-web; do
   link_path "$REPO_DIR/bin/$tool" "$HOME/.local/bin/$tool"
 done
-link_path "$REPO_DIR/config/settings/arch-settings" "$HOME/.local/bin/arch-settings"
-link_path "$REPO_DIR/config/settings/org.archdots.Settings.desktop" "$HOME/.local/share/applications/org.archdots.Settings.desktop"
+for app in settings calendar control spotlight clipboard; do
+  link_path "$REPO_DIR/config/settings/arch-settings" "$HOME/.local/bin/arch-$app"
+  entry="org.archdots.${app^}.desktop"
+  link_path "$REPO_DIR/config/settings/$entry" "$HOME/.local/share/applications/$entry"
+done
 link_path "$REPO_DIR/config/spotify/spotify-web.desktop" "$HOME/.local/share/applications/spotify-web.desktop"
 link_path "$REPO_DIR/config/systemd/user/desktop-clipboard.service" "$HOME/.config/systemd/user/desktop-clipboard.service"
 link_path "$REPO_DIR/config/xdg-terminals.list" "$HOME/.config/xdg-terminals.list"
@@ -195,7 +198,7 @@ if ! $SKIP_DEV; then
 fi
 
 if ! $SKIP_PACKAGES; then
-  log "Building Settings and Notification Center"
+  log "Building Slint desktop apps"
   if ! command -v cargo >/dev/null; then
     sudo pacman -S --needed --noconfirm rust
   fi
@@ -240,7 +243,7 @@ Next steps:
      - Antigravity Desktop: https://antigravity.google
      - Codex Desktop:       https://chatgpt.com/download
   3. Spotify (ARM64):
-     - Install ARM64 Widevine, then launch Spotify from Rofi. Fully quit and reopen it after component registration.
+     - Install ARM64 Widevine, then launch Spotify from Spotlight. Fully quit and reopen it after component registration.
      - Or native TUI: sudo pacman -S ncspot
   4. Reboot into Hyprland: sudo reboot
 EOF

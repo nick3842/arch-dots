@@ -229,7 +229,7 @@ impl Desktop {
             Kind::Toggle(quiet),
             Action::Quiet,
         );
-        self.link("Open Calendar", &["gnome-calendar"]);
+        self.link("Open Calendar", &["arch-calendar"]);
         self.link("Online Accounts", &["gnome-online-accounts-gtk"]);
         self.group("Up next");
         if let Some(data) = agenda {
@@ -246,8 +246,7 @@ impl Desktop {
                         e[0].as_str().unwrap_or_default(),
                         Kind::Info(String::new()),
                         Action::Launch(vec![
-                            "gnome-calendar".into(),
-                            "--date".into(),
+                            "arch-calendar".into(),
                             e[2].as_str().unwrap_or_default().into(),
                         ]),
                     );

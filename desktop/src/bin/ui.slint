@@ -1,15 +1,4 @@
-export global Skin {
-    in property <color> bg;
-    in property <color> fg;
-    in property <color> panel;
-    in property <color> accent;
-    in property <color> selected;
-    in property <color> secondary;
-    in property <color> muted;
-    in property <image> wallpaper;
-    in-out property <bool> entered;
-    callback lost-activation;
-}
+import { Skin } from "skin.slint";
 
 export struct Page { index: int, title: string }
 export enum Control { group, preview, info, action, palette, toggle, slider, choice, entry, level, notice, empty }

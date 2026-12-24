@@ -1,3 +1,7 @@
+mod calendar;
+mod control;
+mod spotlight;
+
 use arch_desktop::{Desktop, Kind, PAGES, Palette, Row};
 use slint::{
     Color, ComponentHandle, Image, Model, ModelRc, SharedPixelBuffer, Timer, TimerMode, VecModel,
@@ -6,22 +10,53 @@ use std::{cell::RefCell, rc::Rc};
 
 slint::slint! {
     #[edition = "1.19"]
-    export { Shell, Skin, Item, Control, Page } from "ui.slint";
+    export { Shell, Item, Control, Page } from "ui.slint";
+    export { Skin } from "skin.slint";
 }
 
 fn color(rgb: u32) -> Color {
     Color::from_argb_encoded(0xff00_0000 | rgb)
 }
 
-fn apply_palette(ui: &Shell, palette: Palette) {
-    let skin = ui.global::<Skin>();
-    skin.set_bg(color(palette.bg));
-    skin.set_fg(color(palette.fg));
-    skin.set_panel(color(palette.panel));
-    skin.set_accent(color(palette.accent));
-    skin.set_selected(color(palette.selected));
-    skin.set_secondary(color(palette.secondary));
-    skin.set_muted(color(palette.muted));
+// Each slint! compilation generates its own Rust type for the shared global.
+macro_rules! set_palette {
+    ($skin:expr, $palette:expr) => {{
+        let skin = $skin;
+        let palette = $palette;
+        skin.set_bg(crate::color(palette.bg));
+        skin.set_fg(crate::color(palette.fg));
+        skin.set_panel(crate::color(palette.panel));
+        skin.set_accent(crate::color(palette.accent));
+        skin.set_selected(crate::color(palette.selected));
+        skin.set_secondary(crate::color(palette.secondary));
+        skin.set_muted(crate::color(palette.muted));
+    }};
+}
+pub(crate) use set_palette;
+
+fn watch_palette<T: ComponentHandle + 'static>(
+    ui: &T,
+    apply: impl Fn(&T, Palette) + 'static,
+) -> anyhow::Result<Timer> {
+    let mut last = arch_desktop::palette_stamp();
+    apply(ui, Palette::load()?);
+    let weak = ui.as_weak();
+    let timer = Timer::default();
+    timer.start(
+        TimerMode::Repeated,
+        std::time::Duration::from_secs(1),
+        move || {
+            let stamp = arch_desktop::palette_stamp();
+            if stamp != last
+                && let Some(ui) = weak.upgrade()
+                && let Ok(palette) = Palette::load()
+            {
+                apply(&ui, palette);
+                last = stamp;
+            }
+        },
+    );
+    Ok(timer)
 }
 
 fn item(index: usize, row: &Row) -> Item {
@@ -124,7 +159,7 @@ impl View {
     fn render(&self) {
         let ui = self.ui.unwrap();
         let d = self.desktop.borrow();
-        apply_palette(&ui, d.palette);
+        set_palette!(ui.global::<Skin>(), d.palette);
         ui.set_message(d.message.as_str().into());
         if d.center {
             let quiet = d
@@ -220,12 +255,24 @@ impl View {
     }
 }
 
-fn main() -> Result<(), slint::PlatformError> {
+fn main() -> anyhow::Result<()> {
     slint::BackendSelector::new()
         .backend_name("winit".into())
         .renderer_name("software".into())
         .select()?;
-    slint::set_xdg_app_id("org.archdots.Settings")?;
+    let (id, run): (&str, fn() -> anyhow::Result<()>) = match std::env::args().nth(1).as_deref() {
+        Some("--calendar") => ("org.archdots.Calendar", calendar::run),
+        Some("--control") => ("org.archdots.Control", control::run),
+        Some("--spotlight") => ("org.archdots.Spotlight", spotlight::run),
+        Some("--clipboard") => ("org.archdots.Clipboard", spotlight::run),
+        None | Some("--notifications" | "--page") => ("org.archdots.Settings", settings),
+        Some(arg) => anyhow::bail!("Unknown desktop command: {arg}"),
+    };
+    slint::set_xdg_app_id(id)?;
+    run()
+}
+
+fn settings() -> anyhow::Result<()> {
     let desktop = Desktop::new();
     let ui = Shell::new()?;
     ui.set_center(desktop.center);
@@ -295,5 +342,5 @@ fn main() -> Result<(), slint::PlatformError> {
     );
     let result = ui.run();
     view.desktop.borrow_mut().flush();
-    result
+    Ok(result?)
 }

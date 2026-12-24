@@ -19,7 +19,7 @@ Hover over a notification to expand it and pause its timeout. Scroll inside long
 
 The notification center shows active notifications, recent Mako history and the next four events through tomorrow from selected GNOME calendars. Choose **Connect Google Calendar**, add Google in Online Accounts, and enable Calendars. **Clear** hides earlier messages in this panel for the session without deleting Mako history. The bell toggle silences banners.
 
-Settings and Notification Center use Rust and Slint. Both start on demand and exit when closed. Full setup builds them automatically. To rebuild after an update, run `bin/install-settings`.
+Settings, Notification Center, Calendar, Control Center and Spotlight share one Rust and Slint executable. They start on demand, follow the current theme while open and exit when closed. Full setup builds them automatically. To update an existing installation, run `bin/install-settings` and `./setup.sh --skip-packages` to refresh the launchers and desktop entries.
 
 ### Useful `setup.sh` Flags
 - `./setup.sh --skip-packages` — password-free refresh: link configs, apply the last theme (Fjord on first use), set shell and Git defaults and connect installed Tern and OMP. Skips package installation, system services, the boot greeter and development downloads.
@@ -37,11 +37,13 @@ Settings and Notification Center use Rust and Slint. Both start on demand and ex
 | `Super + E` | Thunar or Neovim file browser |
 | `Super + Shift + arrows` | Move window |
 | `Super + Shift + Return` | Open `foot` (fallback terminal) |
-| `Super + Space` | App launcher (`rofi`) |
+| `Super + Space` | Spotlight — applications, files and calculations |
+| `Super + A` | Calendar (also right-click the clock) |
+| `Super + C` | Control Center (also click the battery; right-click for Battery settings) |
 | `Super + Shift + V` | Search session clipboard history and copy a selection |
 | `Super + Shift + C` | Copy the color under the pointer |
 | `Super + Shift + A` | Select a region and annotate it in Swappy |
-| `Super + ,` | System Settings (also in Rofi) |
+| `Super + ,` | System Settings (also in Spotlight) |
 | `Super + Escape` | Lock, suspend, log out, restart or power off |
 | `Super + T` | Live theme picker (`theme-picker`) |
 | `Super + D` | Show desktop / return to previous workspace |
@@ -55,6 +57,8 @@ Settings and Notification Center use Rust and Slint. Both start on demand and ex
 | `Super + Shift + E` | Exit Hyprland |
 
 Caps Lock acts as Ctrl. Repeat starts after 250 ms at 40 keys/second. MacBook volume, display brightness, keyboard backlight, and media keys are pre-bound.
+
+In **Spotlight**, type an app name, `/` followed by a filename to search Home, or an expression such as `12 * 8`. `Tab` switches between apps, files and clipboard history. `Enter` opens a result or copies a calculation or clipboard item. `Ctrl + Enter` copies a file path or app name.
 
 Open **System Settings** and use `Ctrl + F` to search. Hyprland changes apply immediately and persist in `~/.config/hypr/preferences.conf`, separate from the checked-in defaults. Windows → Restore defaults resets layout, keyboard, trackpad and scale together. Appearance remembers a wallpaper per palette; keep the chosen image in place. Storage includes clipboard history cleanup. System → Check for system updates opens `pacman -Syu` in the terminal for review.
 
@@ -89,7 +93,7 @@ To sync another app later, add a `*.tpl` file to `config/themes/templates/` and 
 2. **Antigravity Desktop:** Download the Linux ARM64 build from `https://antigravity.google`.
 3. **Codex Desktop:** Download the Arch Linux ARM64 package from `https://chatgpt.com/download`.
 4. **Spotify (ARM64):**
-   - On Aurora with the Asahi repository, install `sudo pacman -S --needed asahi-alarm/widevine`. Start Spotify from Rofi. Fully quit the app and reopen it after Chromium registers Widevine or after changing palettes. Its separate profile keeps sign-in data outside the repo, and its CSS applies only to `open.spotify.com`.
+   - On Aurora with the Asahi repository, install `sudo pacman -S --needed asahi-alarm/widevine`. Start Spotify from Spotlight. Fully quit the app and reopen it after Chromium registers Widevine or after changing palettes. Its separate profile keeps sign-in data outside the repo, and its CSS applies only to `open.spotify.com`.
    - In short tiles, the player stays below the scrolling library. Below 740 px wide the standard player moves transport controls to a second row.
    - Native ARM64 TUI: `sudo pacman -S ncspot` or `cargo install spotify_player`.
 5. **Email:** Launch `geary` (included; uses `gnome-keyring` for credentials). Fallbacks: `sudo pacman -S claws-mail` or `sudo pacman -S thunderbird`.

@@ -32,21 +32,27 @@ fn rgb(s: &str) -> Result<u32> {
     Ok(u32::from_str_radix(s.trim_start_matches('#'), 16)?)
 }
 
+impl Palette {
+    pub fn load() -> Result<Self> {
+        let data: Value = serde_json::from_str(&read(state().join("desktop.json"))?)?;
+        let color = |k: &str| rgb(data[k].as_str().context("Missing theme color")?);
+        Ok(Self {
+            bg: color("background")?,
+            fg: color("foreground")?,
+            panel: color("panel")?,
+            accent: color("accent")?,
+            muted: color("muted")?,
+            selected: color("selected")?,
+            secondary: color("secondary")?,
+        })
+    }
+}
+
 impl Desktop {
     pub(super) fn update_theme(&mut self) -> Result<()> {
         let modified = stamp();
         if self.modified != modified || modified.is_none() {
-            let data: Value = serde_json::from_str(&read(state().join("desktop.json"))?)?;
-            let color = |k: &str| rgb(data[k].as_str().context("Missing theme color")?);
-            self.palette = Palette {
-                bg: color("background")?,
-                fg: color("foreground")?,
-                panel: color("panel")?,
-                accent: color("accent")?,
-                muted: color("muted")?,
-                selected: color("selected")?,
-                secondary: color("secondary")?,
-            };
+            self.palette = Palette::load()?;
             self.modified = modified;
             self.wallpaper = None;
         }

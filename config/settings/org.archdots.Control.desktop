@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Control Center
+Comment=Adjust wireless connections, audio, brightness and notifications
+Exec=arch-control
+Icon=preferences-system-symbolic
+Terminal=false
+Categories=Settings;DesktopSettings;
+Keywords=Wi-Fi;Bluetooth;Volume;Brightness;Do Not Disturb;
+StartupWMClass=org.archdots.Control

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Spotlight
+Comment=Find apps and files or calculate a result
+Exec=arch-spotlight
+Icon=system-search
+Terminal=false
+Categories=Utility;
+Keywords=Search;Calculator;Launcher;
+StartupWMClass=org.archdots.Spotlight

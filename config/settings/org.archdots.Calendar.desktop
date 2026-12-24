@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Calendar
+Comment=Browse your month, week and daily agenda
+Exec=arch-calendar
+Icon=x-office-calendar
+Terminal=false
+Categories=Office;Calendar;
+Keywords=Agenda;Events;Schedule;Appointments;Google;
+StartupWMClass=org.archdots.Calendar

@@ -17,7 +17,7 @@
 
   "custom/launcher": {
     "format": "󰣇",
-    "on-click": "rofi -show drun",
+    "on-click": "arch-spotlight",
     "on-click-right": "desktop-menu settings",
     "tooltip-format": "Applications  ·  Super + Space"
   },
@@ -31,7 +31,7 @@
     "timezone": "America/Chicago",
     "format": "{:%a %b %d  %H:%M}",
     "on-click": "desktop-menu notifications",
-    "on-click-right": "gnome-calendar",
+    "on-click-right": "arch-calendar",
     "tooltip-format": "<b>{:%A, %B %d}</b>\n\n<tt>{calendar}</tt>"
   },
   "pulseaudio": {
@@ -70,6 +70,8 @@
       "critical": 12
     },
     "bat": "macsmc-battery",
+    "on-click": "arch-control",
+    "on-click-right": "arch-settings --page 8",
     "tooltip-format": "{timeTo} • {power:0.1f} W",
     "format": "{icon}  {capacity}%",
     "format-icons": ["󰁺", "󰁼", "󰁾", "󰂀", "󰂂", "󰁹"],

@@ -23,10 +23,7 @@ case ${1:-} in
       Restart) exec systemctl reboot ;;
       'Power off') exec systemctl poweroff ;;
     esac ;;
-  clipboard)
-    history=(cliphist -db-path "$XDG_RUNTIME_DIR/desktop-clipboard/history")
-    item=$("${history[@]}" list | rofi -dmenu -no-custom -no-show-icons -disable-history -display-columns 2 -p Clipboard) || exit 0
-    printf '%s\n' "$item" | "${history[@]}" decode | wl-copy ;;
+  clipboard) exec arch-clipboard ;;
   annotate)
     area=$(slurp) || exit 0
     grim -g "$area" - | swappy -f - ;;

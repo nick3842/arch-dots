@@ -11,7 +11,7 @@ use std::{
     process::{Child, Command},
     time::{Duration, Instant, SystemTime},
 };
-pub use theme::{Palette, Wallpaper};
+pub use theme::{Palette, Wallpaper, stamp as palette_stamp};
 
 pub const PAGES: [(&str, &str); 11] = [
     (

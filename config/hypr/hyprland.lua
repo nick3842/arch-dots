@@ -85,6 +85,17 @@ hl.window_rule({
     float = true, move = 'monitor_w-window_w-14 60', border_size = 1,
 })
 
+hl.window_rule({
+    name = 'control-center',
+    match = { class = '^org[.]archdots[.]Control$' },
+    float = true, move = 'monitor_w-window_w-14 60', border_size = 1,
+})
+hl.window_rule({
+    name = 'spotlight',
+    match = { class = '^org[.]archdots[.](Spotlight|Clipboard)$' },
+    float = true, center = true, border_size = 1,
+})
+
 local d = hl.dsp
 local function bind(key, description, action)
     hl.bind('SUPER + ' .. key, action, { description = description })
@@ -99,7 +110,9 @@ bind('Return', 'Open a new terminal window', function()
     end
 end)
 bind('SHIFT + Return', 'Open Foot terminal', d.exec_cmd('foot'))
-bind('Space', 'Launch an application', d.exec_cmd('rofi -show drun'))
+bind('Space', 'Toggle Spotlight', d.exec_cmd('arch-spotlight'))
+bind('C', 'Toggle Control Center', d.exec_cmd('arch-control'))
+bind('A', 'Open Calendar', d.exec_cmd('arch-calendar'))
 bind('SHIFT + V', 'Open clipboard history', d.exec_cmd('desktop-menu clipboard'))
 bind('SHIFT + C', 'Pick a color', d.exec_cmd('hyprpicker -a -n'))
 bind('SHIFT + A', 'Annotate a screenshot', d.exec_cmd('desktop-menu annotate'))

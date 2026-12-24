@@ -1,13 +1,26 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]]; then
-  title='System Settings' action=focus
-  if [[ ${1:-} == --notifications ]]; then
-    title='Notification Center' action=window.close
-  fi
-  address=$(hyprctl -j clients | jq -r --arg title "$title" '
-    first(.[] | select(.class == "org.archdots.Settings" and .title == $title) | .address) // empty')
+# One launcher for the Slint windows. Explicit deep links always open on the
+# requested page or date, rather than focusing an unrelated view.
+action=window.close
+case ${0##*/} in
+  arch-calendar) class=Calendar title=Calendar action=focus; set -- --calendar "$@" ;;
+  arch-control) class=Control title='Control Center'; set -- --control ;;
+  arch-spotlight) class=Spotlight title=Spotlight; set -- --spotlight ;;
+  arch-clipboard) class=Clipboard title=Spotlight; set -- --clipboard ;;
+  *)
+    class=Settings
+    if [[ ${1:-} == --notifications ]]; then
+      title='Notification Center'
+    else
+      title='System Settings' action=focus
+    fi ;;
+esac
+
+if [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} && $# -lt 2 ]]; then
+  address=$(hyprctl -j clients | jq -r --arg class "org.archdots.$class" --arg title "$title" '
+    first(.[] | select(.class == $class and .title == $title) | .address) // empty')
   if [[ $address =~ ^0x[[:xdigit:]]+$ ]]; then
     exec hyprctl dispatch "hl.dsp.$action({window='address:$address'})"
   fi
