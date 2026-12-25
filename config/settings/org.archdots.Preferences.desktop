@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Desktop Preferences
+Comment=Manage permissions, startup apps and shortcuts
+Exec=arch-preferences
+Icon=preferences-desktop
+Terminal=false
+Categories=Settings;DesktopSettings;
+Keywords=Startup;Permissions;Flatpak;Keyboard;Shortcut;
+StartupWMClass=org.archdots.Preferences

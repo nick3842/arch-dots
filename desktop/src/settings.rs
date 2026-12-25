@@ -261,6 +261,10 @@ impl Desktop {
                 self.info("Switch workspaces", "Swipe horizontally with three fingers");
             }
             5 => {
+                self.link(
+                    "Edit keyboard shortcuts",
+                    &["arch-preferences", "shortcuts"],
+                );
                 self.group("Active shortcuts · Super is Command");
                 for bind in hypr("binds")?.as_array().context("No bindings")? {
                     let mask = bind["modmask"].as_u64().unwrap_or_default();
@@ -273,13 +277,14 @@ impl Desktop {
                         "space" => "Space",
                         other => other,
                     };
-                    self.info(
-                        description,
-                        format!(
-                            "Super + {}{key}",
-                            if mask & 1 != 0 { "Shift + " } else { "" }
-                        ),
-                    );
+                    let mut combo = String::from("Super + ");
+                    for (bit, name) in [(4, "Ctrl + "), (8, "Alt + "), (1, "Shift + ")] {
+                        if mask & bit != 0 {
+                            combo.push_str(name);
+                        }
+                    }
+                    combo.push_str(key);
+                    self.info(description, combo);
                 }
             }
             6 => {
@@ -384,11 +389,11 @@ impl Desktop {
                     "Hyprland",
                     hypr("version")?["version"].as_str().unwrap_or_default(),
                 );
+                self.group("Applications");
+                self.link("App permissions", &["arch-preferences", "permissions"]);
+                self.link("Startup applications", &["arch-preferences", "startup"]);
                 self.group("Software");
-                self.link(
-                    "Check for system updates",
-                    &[terminal(), "-e", "sudo", "pacman", "-Syu"],
-                );
+                self.link("Update Manager", &["arch-updates"]);
                 self.link("System monitor", &[terminal(), "-e", "btop"]);
                 self.link(
                     "System details",
@@ -439,16 +444,7 @@ impl Desktop {
                 run("powerprofilesctl", &["set", &keys[v as usize]])?;
             }
             Action::Wipe => {
-                let path = PathBuf::from(
-                    env::var_os("XDG_RUNTIME_DIR").context("Missing runtime directory")?,
-                )
-                .join("desktop-clipboard/history");
-                if path.exists() {
-                    run(
-                        "cliphist",
-                        &["-db-path", path.to_str().context("Clipboard path")?, "wipe"],
-                    )?;
-                }
+                run("clipboard-history", &["clear"])?;
             }
             _ => unreachable!(),
         }
@@ -474,6 +470,7 @@ impl Desktop {
         );
         self.info("Cycle count", field("cycle_count")?);
         self.group("Energy");
+        self.link("Power management and background apps", &["arch-power"]);
         let keys: Vec<_> = run("powerprofilesctl", &["list"])?
             .lines()
             .filter_map(|l| l.trim_start_matches([' ', '*']).strip_suffix(':'))

@@ -138,6 +138,15 @@ fn schedule_midnight(ui: &CalendarWindow) {
     });
 }
 
+fn weather(ui: &CalendarWindow) {
+    let weak = ui.as_weak();
+    thread::spawn(move || {
+        arch_desktop::weather::summary(|label| {
+            let _ = weak.upgrade_in_event_loop(move |ui| ui.set_forecast(label.into()));
+        });
+    });
+}
+
 pub fn run() -> Result<()> {
     let date = std::env::args()
         .nth(2)
@@ -151,6 +160,34 @@ pub fn run() -> Result<()> {
         let s = ui.global::<Skin>();
         crate::set_palette!(s, p);
     })?;
+    weather(&ui);
+    let timer = slint::Timer::default();
+    let weak = ui.as_weak();
+    timer.start(
+        slint::TimerMode::Repeated,
+        std::time::Duration::from_secs(300),
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                weather(&ui);
+            }
+        },
+    );
+    let weak = ui.as_weak();
+    ui.on_weather(move || {
+        let weak = weak.clone();
+        thread::spawn(move || {
+            let launched = Command::new("arch-weather")
+                .status()
+                .is_ok_and(|s| s.success());
+            let _ = weak.upgrade_in_event_loop(move |ui| {
+                if launched {
+                    weather(&ui);
+                } else {
+                    ui.set_forecast("Could not open Weather".into());
+                }
+            });
+        });
+    });
     let (tx, rx) = mpsc::channel::<(NaiveDate, i32, i32)>();
     let weak = ui.as_weak();
     thread::spawn(move || {

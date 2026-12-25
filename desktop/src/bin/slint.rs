@@ -1,6 +1,14 @@
 mod calendar;
+mod clipboard;
 mod control;
+mod osd;
+mod overview;
+mod power;
+mod preferences;
+mod preview;
 mod spotlight;
+mod updates;
+mod weather;
 
 use arch_desktop::{Desktop, Kind, PAGES, Palette, Row};
 use slint::{
@@ -256,15 +264,30 @@ impl View {
 }
 
 fn main() -> anyhow::Result<()> {
+    let command = std::env::args_os().nth(1);
+    let mode = command.as_deref().and_then(|s| s.to_str());
+    if mode == Some("--weather-bar") {
+        weather::bar();
+        return Ok(());
+    }
+    if mode == Some("--osd") {
+        return osd::run();
+    }
     slint::BackendSelector::new()
         .backend_name("winit".into())
         .renderer_name("software".into())
         .select()?;
-    let (id, run): (&str, fn() -> anyhow::Result<()>) = match std::env::args().nth(1).as_deref() {
+    let (id, run): (&str, fn() -> anyhow::Result<()>) = match mode {
         Some("--calendar") => ("org.archdots.Calendar", calendar::run),
         Some("--control") => ("org.archdots.Control", control::run),
         Some("--spotlight") => ("org.archdots.Spotlight", spotlight::run),
-        Some("--clipboard") => ("org.archdots.Clipboard", spotlight::run),
+        Some("--clipboard") => ("org.archdots.Clipboard", clipboard::run),
+        Some("--preview") => ("org.archdots.Preview", preview::run),
+        Some("--overview") => ("org.archdots.Overview", overview::run),
+        Some("--power") => ("org.archdots.Power", power::run),
+        Some("--weather") => ("org.archdots.Weather", weather::run),
+        Some("--preferences") => ("org.archdots.Preferences", preferences::run),
+        Some("--updates") => ("org.archdots.Updates", updates::run),
         None | Some("--notifications" | "--page") => ("org.archdots.Settings", settings),
         Some(arg) => anyhow::bail!("Unknown desktop command: {arg}"),
     };

@@ -1,0 +1,314 @@
+import { Skin } from "skin.slint";
+
+export struct Slot { clock: string, temp: string, condition: string, rain: string, night: bool }
+export struct Outlook { date: string, condition: string, low: string, high: string, rain: string, left: float, right: float, slots: [Slot] }
+
+component Disc inherits Rectangle {
+    border-radius: self.width / 2;
+}
+
+component SkyIcon inherits Rectangle {
+    in property <string> kind;
+    in property <bool> night;
+    private property <bool> clear: kind == "Clear" || kind == "Mostly clear";
+    private property <bool> snow: kind == "Snow" || kind == "Snow showers";
+    private property <bool> wet: !clear && kind != "Partly cloudy" && kind != "Overcast" && kind != "Fog" && kind != "Unknown";
+    if root.clear || root.kind == "Partly cloudy": Rectangle {
+        width: parent.width * (root.clear ? 1 : 0.73); height: self.width;
+        x: root.clear ? 0px : parent.width - self.width; y: 0px;
+        if root.night: Path {
+            width: parent.width; height: parent.height; viewbox-width: 32; viewbox-height: 32;
+            fill: Skin.accent; commands: "M19 3C6 15 20 26 28 20C24 33 4 31 3 17C2 9 10 2 19 3Z";
+        }
+        if !root.night: Rectangle {
+            Disc { width: parent.width * 0.57; height: self.width; background: Skin.accent; }
+            Path {
+                width: parent.width; height: parent.height; viewbox-width: 32; viewbox-height: 32;
+                stroke: Skin.accent; stroke-width: max(1.4px, self.width * 0.057);
+                commands: "M16 0V5 M16 27V32 M0 16H5 M27 16H32 M5 5L8.5 8.5 M23.5 23.5L27 27 M5 27L8.5 23.5 M23.5 8.5L27 5";
+            }
+        }
+    }
+    if !root.clear: Path {
+        width: parent.width; height: parent.height; viewbox-width: 32; viewbox-height: 32;
+        y: root.kind == "Partly cloudy" ? parent.height * 0.17 : root.wet || root.kind == "Fog" ? -parent.height * 0.08 : 0px;
+        fill: Skin.fg; commands: "M8 24C-1 24 -1 12 7 12C10 2 24 3 25 13C33 13 33 24 25 24Z";
+    }
+    if root.wet || root.kind == "Fog": Path {
+        width: parent.width; height: parent.height; viewbox-width: 32; viewbox-height: 32;
+        stroke: Skin.accent; stroke-width: max(1.6px,self.width * 0.068);
+        commands: root.kind == "Fog" ? "M5 25H27 M9 29H23" : root.kind == "Thunderstorms" ? "M18 19L13 25H19L14 32" : root.snow ? "M9 25V28 M16 28V31 M23 25V28" : "M11 24L8 30 M18 24L15 31 M25 24L22 30";
+    }
+}
+
+component Landscape inherits Rectangle {
+    in property <string> kind;
+    in property <bool> night;
+    clip: true; border-radius: 20px;
+    background: @linear-gradient(120deg, Skin.panel, Skin.selected, Skin.accent.with-alpha(root.night ? 0.25 : 0.5));
+    Disc { x: parent.width * 0.77 - self.width/2; y: parent.height * 0.36 - self.height/2;
+        width: parent.height * 1.33; height: self.width; background: Skin.accent.with-alpha(0.075);
+        Disc { width: parent.width * 0.72; height: self.width; background: Skin.accent.with-alpha(0.1); }
+    }
+    if root.night: Path {
+        width: parent.width; height: self.width * 0.45; y: parent.height - self.height; viewbox-width: 400; viewbox-height: 180;
+        stroke: Skin.fg.with-alpha(0.65); stroke-width: 2px;
+        commands: "M205 30v2 M227 57v2 M257 21v3 M341 11v2 M376 52v3 M357 83v2 M246 88v2 M178 16v2";
+    }
+    SkyIcon {
+        x: parent.width * 0.77 - self.width/2; y: parent.height * 0.36 - self.height/2;
+        width: min(parent.width * 0.26, parent.height * 0.47); height: self.width;
+        kind: root.kind; night: root.night;
+    }
+    Path {
+        width: parent.width; height: self.width * 0.45; y: parent.height - self.height; viewbox-width: 400; viewbox-height: 180;
+        fill: Skin.accent.with-alpha(0.32); commands: "M0 164L122 140L166 147L240 92L281 122L330 106L360 115L400 82V180H0Z";
+    }
+    Path {
+        width: parent.width; height: self.width * 0.45; y: parent.height - self.height; viewbox-width: 400; viewbox-height: 180;
+        fill: Skin.bg.with-alpha(0.48); commands: "M0 145Q70 130 160 154L201 143L250 150L329 110L342 114L400 97V180H0Z";
+    }
+    Path {
+        width: parent.width; height: self.width * 0.45; y: parent.height - self.height; viewbox-width: 400; viewbox-height: 180;
+        fill: Skin.panel; commands: "M0 147Q85 169 146 159T253 161Q310 157 400 127V180H0Z";
+    }
+}
+
+component Button inherits FocusScope {
+    in property <string> label;
+    in property <bool> selected;
+    callback clicked;
+    height: 36px;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { root.clicked(); }
+    key-pressed(event) => {
+        if (event.text == Key.Space || event.text == Key.Return) { root.clicked(); return accept; }
+        reject
+    }
+    Rectangle {
+        border-radius: 11px;
+        background: root.selected ? Skin.selected : Skin.panel;
+        border-width: root.has-focus ? 2px : 0px; border-color: Skin.accent;
+        Rectangle {
+            border-radius: 11px;
+            background: Skin.fg.with-alpha(touch.pressed ? 0.13 : touch.has-hover ? 0.07 : 0);
+            animate background { duration: 90ms; }
+        }
+        Text {
+            x: 10px; width: parent.width - 20px; text: root.label;
+            color: root.selected ? Skin.accent : Skin.fg;
+            horizontal-alignment: center; font-size: 14px; font-weight: 600; overflow: elide;
+        }
+        touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    }
+}
+
+component Caption inherits Text {
+    color: Skin.secondary; font-size: 13px; overflow: elide; vertical-alignment: center;
+}
+
+export component WeatherWindow inherits Window {
+    in property <string> location;
+    in property <string> temperature;
+    in property <string> condition;
+    in property <string> feels;
+    in property <string> wind;
+    in property <string> humidity;
+    in property <string> sunrise;
+    in property <string> sunset;
+    in property <bool> night;
+    private property <int> day;
+    private property <int> offset;
+    private property <int> count: clamp(floor((body.width - 70px) / 70px), 5, 14);
+    private property <[Slot]> hours: root.days[root.day].slots;
+    function select-day(index: int) { root.day = clamp(index, 0, 5); root.offset = 0; }
+    function shift(n: int) { root.offset = clamp(root.offset + n, 0, max(0, root.hours.length - root.count)); }
+    changed count => { root.shift(0); }
+    changed location => { root.select-day(0); }
+    in property <string> observed;
+    in property <string> status;
+    in property <bool> imperial;
+    in property <bool> ready;
+    in property <bool> unsaved;
+    in property <[Outlook]> days;
+    in-out property <bool> searching;
+    in property <bool> busy;
+    in-out property <string> message;
+    in-out property <string> query;
+    in-out property <[string]> results;
+    private property <int> current;
+    callback reload;
+    callback units;
+    callback search(string);
+    callback choose(int);
+    title: "Weather"; no-frame: true;
+    preferred-width: 842px; preferred-height: 514px; min-width: 480px; min-height: 432px;
+    background: Skin.bg; default-font-family: "Adwaita Sans"; default-font-size: 15px;
+    forward-focus: keys;
+    changed searching => { if (root.searching) { input.focus(); } else { keys.focus(); } }
+    function submit() {
+        if (root.results.length > 0) { root.choose(root.current); }
+        else { root.search(root.query); }
+    }
+    keys := FocusScope {
+        focus-on-tab-navigation: false;
+        capture-key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                if (root.searching && root.location != "") {root.searching = false;} else {root.close();}
+            }
+            else if (!root.searching && event.text == Key.F5) { root.reload(); }
+            else if (!root.searching && event.text == "l") { root.searching = true; }
+            else if (!root.searching && event.text == "u") { root.units(); }
+            else if (!root.searching && event.text == Key.LeftArrow) { root.shift(-1); }
+            else if (!root.searching && event.text == Key.RightArrow) { root.shift(1); }
+            else if (!root.searching && event.text == Key.DownArrow) { root.select-day(root.day + 1); }
+            else if (!root.searching && event.text == Key.UpArrow) { root.select-day(root.day - 1); }
+            else if (root.searching && event.text == Key.DownArrow) { root.current = min(root.current + 1, max(0, root.results.length - 1)); input.focus(); }
+            else if (root.searching && event.text == Key.UpArrow) { root.current = max(0, root.current - 1); input.focus(); }
+            else {return reject;}
+            accept
+        }
+        body := Rectangle {
+            width: min(1120px, parent.width - 32px); height: min(parent.height - 22px, 680px);
+            bar := WindowMoveArea {
+                y: 0px; height: 36px;
+                Text { x: 4px; width: parent.width - 262px; text: root.searching ? "Weather" : root.location; font-size: 21px; font-weight: 700; color: Skin.fg; overflow: elide; }
+                if !root.searching : Button { x: parent.width - 254px; width: 116px; label: "Change city"; clicked => { root.searching = true; } }
+                if !root.searching : Button { x: parent.width - 130px; width: 78px; label: "Refresh"; clicked => { root.reload(); } }
+                if !root.searching : Button { x: parent.width - 44px; width: 44px; selected: true; label: root.imperial ? "°F" : "°C"; clicked => { root.units(); } }
+                if root.searching && root.location != "" : Button { x: parent.width - 204px; width: 120px; label: "Forget city"; clicked => { root.choose(-1); input.focus(); } }
+                if root.searching && root.location != "" : Button { x: parent.width - 76px; width: 76px; label: "Back"; clicked => { root.searching = false; } }
+            }
+            Rectangle {
+                visible: root.searching;
+                y: 54px; width: min(parent.width, 590px); height: parent.height - 90px;
+                Landscape {
+                    y: 0px; height: root.results.length > 0 ? 54px : parent.height * 0.53;
+                    kind: "Partly cloudy";
+                    Text { x: 20px; width: parent.width * 0.65; color: Skin.fg; text: "Choose your city"; font-size: parent.height < 90px ? 18px : 28px; font-weight: 700; }
+                }
+                field := Rectangle {
+                    y: root.results.length > 0 ? 64px : parent.height * 0.53 + 16px; x: 0px; width: parent.width - 106px; height: 40px;
+                    border-radius: 12px; background: Skin.panel; border-width: input.has-focus ? 2px : 0px; border-color: Skin.accent;
+                    Rectangle {
+                        width: parent.width - 24px; clip: true;
+                        if root.query == "" : Text { text: "City name"; color: Skin.muted; }
+                        input := TextInput {
+                            text <=> root.query; single-line: true; accessible-label: "City name";
+                            vertical-alignment: center; color: Skin.fg;
+                            selection-background-color: Skin.accent; selection-foreground-color: Skin.bg;
+                            edited => { root.results = []; root.current = 0; root.message = ""; }
+                            accepted => { root.submit(); }
+                        }
+                    }
+                }
+                Button {
+                    x: parent.width - 96px; y: field.y; width: 96px; height: field.height;
+                    selected: true; label: root.busy ? "Finding…" : "Search";
+                    clicked => { input.focus(); root.current = 0; root.results = []; root.search(root.query); }
+                }
+                Caption { y: field.y + 42px; height: 32px; text: root.message != "" ? root.message : "Search via Open-Meteo  ·  No automatic location tracking"; }
+                for city[i] in root.results : Button {
+                    y: 138px + i * self.height + i * 4px; width: parent.width;
+                    height: min(46px, (parent.height - 154px) / 5);
+                    selected: root.current == i; label: city;
+                    clicked => { root.choose(i); }
+                }
+            }
+            if !root.searching && !root.ready : Rectangle {
+                height: 94px;
+                Text { y: 0px; height: 44px; text: root.location; font-weight: 700; font-size: 23px; horizontal-alignment: center; color: Skin.fg; overflow: elide; }
+                Caption { y: 48px; height: 28px; text: root.status; horizontal-alignment: center; }
+            }
+            if !root.searching && root.ready : dashboard := Rectangle {
+                y: 48px; height: parent.height - 76px;
+                private property <length> top: self.height - strip.height - 10px;
+                private property <string> hovered;
+                now := Landscape {
+                    x: 0px; y: 0px; width: parent.width * 0.46; height: parent.top - 64px;
+                    night: root.night; kind: root.condition;
+                    VerticalLayout {
+                        padding-left: 16px; padding-top: 8px; padding-bottom: 22px;
+                        Text { text: root.condition; color: Skin.fg; font-size: clamp(now.width * 0.06, 15px, 24px); font-weight: 600; vertical-alignment: center; }
+                        Text { text: root.temperature; color: Skin.fg; font-size: min(now.width * 0.18, now.height * 0.4); font-weight: 600; vertical-alignment: center; }
+                        Caption { text: "Feels like " + root.feels; color: Skin.fg; }
+                    }
+                }
+                Rectangle {
+                    x: 0px; y: now.height + 6px; height: 58px; width: now.width;
+                    border-radius: 15px; background: Skin.panel;
+                    HorizontalLayout {
+                        for metric[i] in [root.wind, root.humidity, root.sunrise, root.sunset]: Rectangle {
+                            if i > 0: Rectangle { x: 0px; height: 26px; width: 1px; background: Skin.fg.with-alpha(0.1); }
+                            Caption { y: 7px; height: 20px; text: ["Wind", "Humidity", "Sunrise", "Sunset"][i]; horizontal-alignment: center; font-size: now.width < 300px ? 10px : 12px; }
+                            Text { y: 27px; height: 22px; text: metric; font-size: now.width < 300px ? 11px : 15px; font-weight: 600; color: Skin.fg; horizontal-alignment: center; }
+                        }
+                    }
+                }
+                week := Rectangle {
+                    x: now.width + 10px; width: parent.width - self.x; y: 0px; height: parent.top;
+                    background: Skin.panel; border-radius: 18px;
+                    private property <length> step: (self.height - 12px) / 6;
+                    for d[i] in root.days: Rectangle {
+                        width: parent.width - 12px; height: week.step; y: 6px + week.step * i;
+                        border-radius: 12px;
+                        background: i == root.day ? Skin.selected : hover.has-hover ? Skin.fg.with-alpha(0.055) : transparent;
+                        animate background { duration: 150ms; }
+                        HorizontalLayout {
+                            padding-left: week.width < 280px ? 4px : 10px; padding-right: week.width < 280px ? 4px : 10px; spacing: week.width < 320px ? 2px : 8px;
+                            Text { width: 53px; text: i == 0 ? "Today" : d.date; color: i == root.day ? Skin.accent : Skin.fg; font-size: 14px; font-weight: 600; vertical-alignment: center; }
+                            Rectangle { width: 24px; SkyIcon { width: 22px; height: 22px; kind: d.condition; } }
+                            Caption { width: 37px; text: d.rain; horizontal-alignment: right; color: Skin.accent; }
+                            Caption { width: 30px; text: d.low; horizontal-alignment: right; }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                Rectangle {
+                                    height: 5px; border-radius: 3px; background: Skin.fg.with-alpha(0.1);
+                                    Rectangle { x: (parent.width - 4px) * d.left; width: 4px + (parent.width - 4px) * (d.right - d.left); border-radius: 3px;
+                                        background: @linear-gradient(90deg, Skin.accent.with-alpha(0.4), Skin.accent); }
+                                }
+                            }
+                            Text { width: 35px; text: d.high; font-size: 14px; font-weight: 600; vertical-alignment: center; color: Skin.fg; horizontal-alignment: right; }
+                        }
+                        hover := TouchArea { mouse-cursor: pointer; clicked => { root.select-day(i); } accessible-role: button; accessible-label: d.date + " " + d.condition + " precipitation " + d.rain; accessible-action-default => { root.select-day(i); } }
+                    }
+                }
+                strip := Rectangle {
+                    y: parent.height - self.height; height: clamp(parent.height * 0.34, 124px, 174px);
+                    background: Skin.panel; border-radius: 18px;
+                    Text { x: 16px; y: 0px; height: 34px; vertical-alignment: center; color: Skin.fg; font-weight: 600; text: root.day == 0 ? "Next 24 hours" : root.days[root.day].date + "  ·  Hourly"; }
+                    Caption { y: 0px; height: 34px; x: parent.width - 260px; width: 244px; horizontal-alignment: right; text: dashboard.hovered == "" ? "Chance of precipitation" : dashboard.hovered; }
+                    if root.hours.length == 0: Caption { text: "Hourly forecast unavailable"; horizontal-alignment: center; }
+                    for slot[i] in root.hours: Rectangle {
+                        visible: i >= root.offset && i < root.offset + root.count;
+                        width: (strip.width - 68px) / root.count; height: strip.height - 39px;
+                        x: 34px + (i - root.offset) * self.width; y: 32px;
+                        border-radius: 12px; background: hit.has-hover ? Skin.selected : transparent;
+                        VerticalLayout {
+                            Caption { text: slot.clock; horizontal-alignment: center; }
+                            Rectangle { height: min(34px, strip.height * 0.21); SkyIcon { width: parent.height - 2px; height: self.width; kind: slot.condition; night: slot.night; } }
+                            Text { text: slot.temp; font-weight: 600; font-size: 16px; color: Skin.fg; vertical-alignment: center; horizontal-alignment: center; }
+                            Caption { text: slot.rain; color: Skin.accent; horizontal-alignment: center; }
+                        }
+                        hit := TouchArea {
+                            accessible-role: text; accessible-label: slot.clock + " " + slot.condition;
+                            changed has-hover => { dashboard.hovered = self.has-hover ? slot.condition + "  ·  " + slot.rain + " precip." : ""; }
+                            scroll-event(e) => { root.shift(e.delta-y + e.delta-x < 0px ? 1 : -1); accept }
+                        }
+                    }
+                    for dir in [-1, 1]: Button {
+                        x: dir < 0 ? 4px : parent.width - 34px; y: parent.height/2 - 5px; width: 30px;
+                        label: dir < 0 ? "‹" : "›"; opacity: (dir < 0 ? root.offset == 0 : root.offset + root.count >= root.hours.length) ? 0.28 : 1;
+                        clicked => { root.shift(dir * (root.count - 1)); }
+                    }
+                }
+            }
+            Caption {
+                x: 0px; y: parent.height - 25px; height: 25px; width: parent.width - 122px;
+                text: root.unsaved ? "Could not save weather preferences" : root.searching || !root.ready ? "" : root.status + "  ·  " + root.observed;
+            }
+            Caption { x: parent.width - 122px; y: parent.height - 25px; height: 25px; width: 122px; text: "Data: Open-Meteo"; horizontal-alignment: right; }
+        }
+    }
+}

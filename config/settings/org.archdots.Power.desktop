@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Power Management
+Comment=Manage energy profiles, refresh rate and background apps
+Exec=arch-power
+Icon=battery-good
+Terminal=false
+Categories=Settings;HardwareSettings;
+Keywords=Battery;Energy;Power;Refresh;
+StartupWMClass=org.archdots.Power

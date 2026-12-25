@@ -1,0 +1,147 @@
+#!/usr/bin/python
+"""Launch only user autostart entries; system entries require an explicit user copy."""
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+
+from gi.repository import Gio, GioUnix, GLib
+
+USER = Path(GLib.get_user_config_dir()) / 'autostart'
+GROUP = 'Desktop Entry'
+FLAGS = GLib.KeyFileFlags.KEEP_COMMENTS | GLib.KeyFileFlags.KEEP_TRANSLATIONS
+
+
+def entries():
+    # System files supply defaults for the preferences editor, never implicit launches.
+    system = {}
+    for directory in GLib.get_system_config_dirs():
+        for path in (Path(directory) / 'autostart').glob('*.desktop'):
+            system.setdefault(path.name, path)
+    return system
+
+
+def load(path):
+    data = GLib.KeyFile()
+    data.load_from_file(str(path), FLAGS)
+    return data
+
+
+def state(data):
+    keys = data.get_keys(GROUP)[0]
+    if 'Hidden' in keys and data.get_boolean(GROUP, 'Hidden'):
+        return 'Disabled'
+    if 'X-GNOME-Autostart-enabled' in keys and not data.get_boolean(GROUP, 'X-GNOME-Autostart-enabled'):
+        return 'Disabled'
+    if 'AutostartCondition' in keys:
+        return 'Conditional entry not supported'
+    desktops = (os.environ.get('XDG_CURRENT_DESKTOP') or 'Hyprland').split(':')
+    for key, match in [('OnlyShowIn', True), ('NotShowIn', False)]:
+        if key in keys and bool(set(desktops).intersection(data.get_string_list(GROUP, key))) != match:
+            return 'Excluded by desktop rules'
+    try:
+        launcher = GioUnix.DesktopAppInfo.new_from_keyfile(data)
+    except TypeError:  # PyGObject constructor returned NULL (e.g. failed TryExec).
+        launcher = None
+    if not launcher:
+        return 'Launcher unavailable'
+    return 'Enabled'
+
+
+def launch():
+    for path in USER.glob('*.desktop'):
+        try:
+            if state(load(path)) == 'Enabled':
+                app = GioUnix.DesktopAppInfo.new_from_filename(str(path))
+                if app:
+                    app.launch([], None)
+        except (GLib.Error, OSError, TypeError) as error:
+            print(f'{path}: {error}', file=sys.stderr)
+
+
+def installed():
+    return {app.get_id(): app for app in Gio.AppInfo.get_all()
+            if isinstance(app, GioUnix.DesktopAppInfo) and app.get_id() and app.get_filename()
+            and app.should_show() and app.get_id().endswith('.desktop')}
+
+
+def save(data, target):
+    USER.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=USER, delete=False) as temp:
+        try:
+            temp.write(data.to_data()[0].encode())
+            temp.flush()
+            os.replace(temp.name, target)
+        finally:
+            Path(temp.name).unlink(missing_ok=True)
+
+
+def manage(mode, name, action):
+    system = entries()
+    local = {path.name: path for path in USER.glob('*.desktop')}
+    apps = installed() if mode == 'add' else {}
+    if action:
+        if not name or Path(name).name != name or not name.endswith('.desktop'):
+            raise ValueError('Invalid launcher name')
+        target = USER / name
+        if action == 'Add' and name in apps and name not in local and name not in system:
+            data = load(Path(apps[name].get_filename()))
+            if state(data) != 'Enabled':
+                raise ValueError(state(data))
+            data.set_boolean(GROUP, 'X-Arch-Startup', True)
+            save(data, target)
+        elif action in ('Enable', 'Disable') and (name in local or name in system):
+            data = load(local.get(name) or system[name])
+            if action == 'Enable' and not data.has_group(GROUP):
+                raise ValueError('Invalid entry')
+            if name not in local:
+                data.set_boolean(GROUP, 'X-Arch-Startup', True)
+            elif action == 'Enable' and name in system and set(data.get_keys(GROUP)[0]) <= {'Hidden', 'X-GNOME-Autostart-enabled'}:
+                data = load(system[name])
+                data.set_boolean(GROUP, 'X-Arch-Startup', True)
+            data.set_boolean(GROUP, 'Hidden', action == 'Disable')
+            data.set_boolean(GROUP, 'X-GNOME-Autostart-enabled', action == 'Enable')
+            if action == 'Enable' and state(data) != 'Enabled':
+                raise ValueError(state(data))
+            save(data, target)
+        elif action in ('Reset', 'Remove') and name in local:
+            if not load(target).get_boolean(GROUP, 'X-Arch-Startup'):
+                raise ValueError('Only added launchers can be removed')
+            target.unlink()
+        else:
+            raise ValueError('Launcher changed. Refresh and try again.')
+        return manage('list', '', '')
+    if mode == 'add':
+        return [[key, app.get_display_name(), key, 'Add', ''] for key, app in apps.items()
+                if key not in local and key not in system]
+    rows = []
+    for key, path in (system | local).items():
+        try:
+            data = load(path)
+            keys = data.get_keys(GROUP)[0]
+            title = data.get_locale_string(GROUP, 'Name', None) if 'Name' in keys else key
+            status = state(data)
+            if key not in local and status == 'Enabled':
+                status = 'Not enabled'
+            source = 'System' if key not in local else 'Override' if key in system else 'User'
+            extra = ''
+            if key in local and 'X-Arch-Startup' in keys and data.get_boolean(GROUP, 'X-Arch-Startup'):
+                extra = 'Reset' if key in system else 'Remove'
+            toggle = 'Disable' if status == 'Enabled' else 'Enable' if status in ('Disabled', 'Not enabled') else ''
+            rows.append([key, title, f'{status}  ·  {source}  ·  {key}', toggle, extra])
+        except GLib.Error:
+            rows.append([key, key, 'Invalid desktop entry', '', ''])
+    return rows
+
+
+if __name__ == '__main__':
+    if len(sys.argv) == 1:
+        launch()
+    elif len(sys.argv) == 4 and sys.argv[1] in ('list', 'add'):
+        try:
+            print(json.dumps(sorted(manage(*sys.argv[1:]), key=lambda row: row[1].casefold())))
+        except (OSError, ValueError, GLib.Error) as error:
+            sys.exit(str(error))
+    else:
+        sys.exit('Usage: desktop-startup [list|add NAME ACTION]')

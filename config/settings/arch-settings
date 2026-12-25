@@ -8,7 +8,13 @@ case ${0##*/} in
   arch-calendar) class=Calendar title=Calendar action=focus; set -- --calendar "$@" ;;
   arch-control) class=Control title='Control Center'; set -- --control ;;
   arch-spotlight) class=Spotlight title=Spotlight; set -- --spotlight ;;
-  arch-clipboard) class=Clipboard title=Spotlight; set -- --clipboard ;;
+  arch-clipboard) class=Clipboard title='Clipboard History'; set -- --clipboard ;;
+  arch-overview) class=Overview title='Window Overview'; set -- --overview ;;
+  arch-preview) class=Preview title='Quick Look'; set -- --preview "$@" ;;
+  arch-power) class=Power title='Power Management' action=focus; set -- --power ;;
+  arch-preferences) class=Preferences title='Desktop Preferences' action=focus; set -- --preferences "$@" ;;
+  arch-updates) class=Updates title='Update Manager' action=focus; set -- --updates ;;
+  arch-weather) class=Weather title=Weather action=focus; set -- --weather ;;
   *)
     class=Settings
     if [[ ${1:-} == --notifications ]]; then
@@ -18,7 +24,7 @@ case ${0##*/} in
     fi ;;
 esac
 
-if [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} && $# -lt 2 ]]; then
+if [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} && ( $# -lt 2 || $class == Preview ) ]]; then
   address=$(hyprctl -j clients | jq -r --arg class "org.archdots.$class" --arg title "$title" '
     first(.[] | select(.class == $class and .title == $title) | .address) // empty')
   if [[ $address =~ ^0x[[:xdigit:]]+$ ]]; then

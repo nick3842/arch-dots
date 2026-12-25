@@ -1,6 +1,7 @@
 mod inbox;
 mod settings;
 mod theme;
+pub mod weather;
 
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
@@ -39,7 +40,7 @@ pub const PAGES: [(&str, &str); 11] = [
     ),
     (
         "Battery",
-        "power draw average watts profile energy saver charging cycles",
+        "power draw average watts profile energy saver charging cycles adaptive refresh background",
     ),
     (
         "Storage",
@@ -47,7 +48,7 @@ pub const PAGES: [(&str, &str); 11] = [
     ),
     (
         "System",
-        "computer about software updates kernel hardware memory arch linux",
+        "computer about software updates kernel hardware memory arch linux startup applications permissions flatpak aur",
     ),
 ];
 

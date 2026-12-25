@@ -19,7 +19,7 @@ Hover over a notification to expand it and pause its timeout. Scroll inside long
 
 The notification center shows active notifications, recent Mako history and the next four events through tomorrow from selected GNOME calendars. Choose **Connect Google Calendar**, add Google in Online Accounts, and enable Calendars. **Clear** hides earlier messages in this panel for the session without deleting Mako history. The bell toggle silences banners.
 
-Settings, Notification Center, Calendar, Control Center and Spotlight share one Rust and Slint executable. They start on demand, follow the current theme while open and exit when closed. Full setup builds them automatically. To update an existing installation, run `bin/install-settings` and `./setup.sh --skip-packages` to refresh the launchers and desktop entries.
+The desktop apps and hardware-key overlays share one Rust and Slint executable. They start on demand, follow the current theme and exit when closed. Full setup builds them automatically. To update an existing installation, run `bin/install-settings` and `./setup.sh --skip-packages` to refresh the launchers and desktop entries. Quick Look needs `file`, `ffmpeg` and `poppler`; quit and reopen Thunar to load the shortcut.
 
 ### Useful `setup.sh` Flags
 - `./setup.sh --skip-packages` — password-free refresh: link configs, apply the last theme (Fjord on first use), set shell and Git defaults and connect installed Tern and OMP. Skips package installation, system services, the boot greeter and development downloads.
@@ -37,7 +37,9 @@ Settings, Notification Center, Calendar, Control Center and Spotlight share one 
 | `Super + E` | Thunar or Neovim file browser |
 | `Super + Shift + arrows` | Move window |
 | `Super + Shift + Return` | Open `foot` (fallback terminal) |
-| `Super + Space` | Spotlight — applications, files and calculations |
+| `Super + Space` | Spotlight — applications, files, windows and calculations |
+| `Super + O` | Window overview across workspaces; arrows to select, Enter to focus |
+| `Space` in Thunar | Quick Look for images, text, PDFs and silent video frames; arrows to navigate |
 | `Super + A` | Calendar (also right-click the clock) |
 | `Super + C` | Control Center (also click the battery; right-click for Battery settings) |
 | `Super + Shift + V` | Search session clipboard history and copy a selection |
@@ -58,9 +60,17 @@ Settings, Notification Center, Calendar, Control Center and Spotlight share one 
 
 Caps Lock acts as Ctrl. Repeat starts after 250 ms at 40 keys/second. MacBook volume, display brightness, keyboard backlight, and media keys are pre-bound.
 
-In **Spotlight**, type an app name, `/` followed by a filename to search Home, or an expression such as `12 * 8`. `Tab` switches between apps, files and clipboard history. `Enter` opens a result or copies a calculation or clipboard item. `Ctrl + Enter` copies a file path or app name.
+In **Spotlight**, type an app name, `/` followed by a filename to search Home, `12 * 8` or `10 km to mi`. Main apps outrank related preferences; local launch counts break ties. `Tab` switches between apps, files, windows and clipboard history. `Enter` opens a result or copies a calculation. `Ctrl + Enter` copies a file path or app name. `define apple` followed by Enter looks up the word at dictionaryapi.dev.
 
-Open **System Settings** and use `Ctrl + F` to search. Hyprland changes apply immediately and persist in `~/.config/hypr/preferences.conf`, separate from the checked-in defaults. Windows → Restore defaults resets layout, keyboard, trackpad and scale together. Appearance remembers a wallpaper per palette; keep the chosen image in place. Storage includes clipboard history cleanup. System → Check for system updates opens `pacman -Syu` in the terminal for review.
+**Clipboard** previews images and holds up to 100 entries for the session. `Ctrl + P` pins or unpins an entry. Unpinned entries expire after 24 hours. Volume, mic mute and both brightness controls show a brief overlay.
+
+**Weather** shows the next 24 hours by default. Pick a forecast day to see hourly temperatures and precipitation chances, then scroll or use the arrow keys. `L` changes city, `U` switches units and `F5` refreshes. Waybar shows the temperature beside the battery; click it to open Weather. Waybar, Calendar and Notification Center share your chosen city, units and cached Open-Meteo forecast.
+
+Open **System Settings** and use `Ctrl + F` to search. Hyprland changes apply immediately and persist in `~/.config/hypr/preferences.conf`, separate from the checked-in defaults. Windows → Restore defaults resets layout, keyboard, trackpad and scale together. Appearance remembers a wallpaper per palette; keep the chosen image in place. Storage includes clipboard history cleanup.
+
+- **Shortcuts** edits Super bindings in `~/.config/hypr/shortcuts.conf`.
+- **Battery → Power Management** lists background windows. Optionally switch profiles or use 60 Hz on battery and 120 Hz on AC.
+- **System** opens Flatpak permissions, login applications and Update Manager. Arch and Flatpak checks run on opening; **Check AUR** sends foreign package names to the AUR. Installation requires confirmation in the terminal.
 
 ---
 

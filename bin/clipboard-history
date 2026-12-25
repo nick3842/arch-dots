@@ -1,0 +1,127 @@
+#!/usr/bin/python3
+"""Serialize session clipboard changes; keep only timestamps and pins outside cliphist."""
+import fcntl
+import json
+import os
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import time
+
+ROOT = Path(os.environ['XDG_RUNTIME_DIR']) / 'desktop-clipboard'
+DB = ROOT / 'history'
+INDEX = ROOT / 'entries.json'
+LIMIT = 100
+DAY = 86400
+
+
+def history(*args, data=b''):
+    # Leave one slot for a new entry before enforcing the limit around pins.
+    return subprocess.check_output([
+        'cliphist', '-config-path', '/dev/null', '-db-path', DB,
+        '-max-items', str(LIMIT + 1), '-preview-width', '512', *args
+    ], input=data)
+
+
+def preview(data):
+    import gi
+    gi.require_version('GdkPixbuf', '2.0')
+    from gi.repository import GdkPixbuf, Gio, GLib
+
+    if not data.startswith((b'\x89PNG\r\n\x1a\n', b'\xff\xd8', b'GIF8', b'RIFF')):
+        return
+    stream = Gio.MemoryInputStream.new_from_bytes(GLib.Bytes.new(data))
+    image = GdkPixbuf.Pixbuf.new_from_stream_at_scale(stream, 480, 560, True, None)
+    if not image.get_has_alpha():
+        image = image.add_alpha(False, 0, 0, 0)
+    sys.stdout.buffer.write(struct.pack('<II', image.get_width(), image.get_height()))
+    sys.stdout.buffer.write(image.get_pixels())
+
+
+def main(action, key=None):
+    if action == 'store':
+        if os.getenv('CLIPBOARD_STATE') != 'data':
+            return
+        data = sys.stdin.buffer.read(5_000_001)
+        if not data or len(data) > 5_000_000:
+            return
+    if not ROOT.is_dir():
+        if action == 'list':
+            print('[]')
+        elif action not in ('clear', 'expire'):
+            sys.exit('Clipboard service unavailable')
+        return
+
+    os.umask(0o077)
+    lock = os.open(ROOT, os.O_DIRECTORY)
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    pending = INDEX.with_suffix('.tmp')
+    if action == 'clear':
+        for path in (DB, INDEX, pending):
+            path.unlink(missing_ok=True)
+        return
+
+    old = json.loads(INDEX.read_bytes()) if INDEX.exists() else {}
+    if action == 'store':
+        history('store', data=data)
+    rows = {}
+    if DB.exists():
+        for line in history('list').decode(errors='replace').split('\n'):
+            ident, sep, text = line.partition('\t')
+            if sep and ident.isdecimal():
+                rows[ident] = text
+
+    # A re-copy replaces the old ID in cliphist. Carry its pin to the new ID.
+    now = time.time()
+    state = {i: old.get(i, [now, False]) for i in rows}
+    if action == 'store' and rows:
+        newest = next(iter(rows))
+        if newest not in old:
+            state[newest][1] = any(old[i][1] for i in old.keys() - rows.keys())
+
+    remove = set()
+    remaining = LIMIT - sum(pin for _, pin in state.values())
+    for i, (stamp, pin) in state.items():
+        if not pin:
+            if now - stamp >= DAY or remaining <= 0:
+                remove.add(i)
+            else:
+                remaining -= 1
+
+    def token(i):
+        return f'{i}:{state[i][0]}'
+
+    if action not in ('store', 'list', 'expire'):
+        ident = next((i for i in rows if token(i) == key and i not in remove), None)
+        if ident is None:
+            sys.exit('Clipboard entry no longer available')
+        if action == 'pin':
+            state[ident] = [now, not state[ident][1]]
+        elif action == 'delete':
+            remove.add(ident)
+        elif action in ('preview', 'copy'):
+            payload = history('decode', ident)
+            os.close(lock)
+            if action == 'preview':
+                preview(payload)
+            else:
+                subprocess.run(['wl-copy'], input=payload, check=True,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return
+        else:
+            sys.exit('Unknown clipboard action')
+
+    if remove:
+        history('delete', data='\n'.join(remove).encode())
+        for i in remove:
+            del state[i]
+    if state != old or remove or action == 'pin':
+        pending.write_text(json.dumps(state))
+        pending.replace(INDEX)
+    if action in ('list', 'pin', 'delete'):
+        print(json.dumps([[token(i), rows[i], state[i][1]] for i in state]))
+
+
+if __name__ == '__main__':
+    main(*sys.argv[1:])

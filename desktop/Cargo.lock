@@ -126,12 +126,16 @@ name = "arch-desktop"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "bytemuck",
  "chrono",
  "dbus",
  "percent-encoding",
+ "rustix 1.1.7",
  "serde_json",
  "slint",
  "toml",
+ "wayland-client",
+ "wayland-protocols-wlr",
 ]
 
 [[package]]

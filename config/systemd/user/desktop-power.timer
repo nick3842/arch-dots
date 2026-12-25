@@ -1,0 +1,8 @@
+[Unit]
+Description=Check the desktop power source
+PartOf=graphical-session.target
+
+[Timer]
+OnActiveSec=2s
+OnUnitActiveSec=30s
+AccuracySec=2s

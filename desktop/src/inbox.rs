@@ -24,6 +24,9 @@ pub(super) struct Inbox {
     expanded: HashSet<u32>,
     hidden: HashSet<u32>,
     agenda: Option<Value>,
+    forecast: String,
+    weather_rx: Option<mpsc::Receiver<String>>,
+    weather_next: Instant,
     request: Option<mpsc::Receiver<Result<Value>>>,
     next: Instant,
     history_file: PathBuf,
@@ -68,11 +71,25 @@ impl Inbox {
             hidden,
             history_file,
             agenda: None,
+            forecast: "Weather".into(),
+            weather_rx: None,
+            weather_next: Instant::now(),
             request: None,
             next: Instant::now(),
         };
         data.query();
+        data.weather();
         Ok(data)
+    }
+    fn weather(&mut self) {
+        let (tx, rx) = mpsc::channel();
+        self.weather_rx = Some(rx);
+        self.weather_next = Instant::now() + Duration::from_secs(300);
+        std::thread::spawn(move || {
+            weather::summary(|label| {
+                let _ = tx.send(label);
+            });
+        });
     }
     fn query(&mut self) {
         let (tx, rx) = mpsc::channel();
@@ -92,6 +109,18 @@ impl Inbox {
     }
     pub(super) fn changed(&mut self) -> bool {
         while matches!(self.bus.process(Duration::ZERO), Ok(true)) {}
+        if let Some(rx) = &self.weather_rx {
+            match rx.try_recv() {
+                Ok(label) if label != self.forecast => {
+                    self.forecast = label;
+                    return true;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => self.weather_rx = None,
+                _ => {}
+            }
+        } else if Instant::now() >= self.weather_next {
+            self.weather();
+        }
         if let Some(rx) = &self.request {
             if let Ok(data) = rx.try_recv() {
                 self.agenda = Some(data.unwrap_or_else(|_| serde_json::json!({"errors":true})));
@@ -223,6 +252,7 @@ impl Desktop {
             .hidden
             .retain(|i| past.iter().any(|n| id(n).ok() == Some(*i)));
         let agenda = inbox.agenda.clone();
+        let forecast = inbox.forecast.clone();
         self.add(
             "Do Not Disturb",
             chrono::Local::now().format("%A, %B %-d").to_string(),
@@ -231,6 +261,12 @@ impl Desktop {
         );
         self.link("Open Calendar", &["arch-calendar"]);
         self.link("Online Accounts", &["gnome-online-accounts-gtk"]);
+        self.add(
+            forecast,
+            "",
+            Kind::Action,
+            Action::Launch(vec!["arch-weather".into()]),
+        );
         self.group("Up next");
         if let Some(data) = agenda {
             if data["errors"] == true {

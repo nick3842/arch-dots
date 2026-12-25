@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+"""Merge Quick Look into Thunar without resetting other actions or shortcuts."""
+
+import os
+from pathlib import Path
+import re
+from tempfile import NamedTemporaryFile
+import xml.etree.ElementTree as ET
+
+config = Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config') / 'Thunar'
+config.mkdir(parents=True, exist_ok=True)
+uca = (config / 'uca.xml').resolve()
+accels = (config / 'accels.scm').resolve()
+
+
+def load(path, default):
+    if path.exists():
+        return path.read_text()
+    # Preserve system actions (including Open Terminal Here) on a fresh login.
+    for base in (os.environ.get('XDG_CONFIG_DIRS') or '/etc/xdg').split(':'):
+        source = Path(base) / 'Thunar' / path.name
+        if source.is_file():
+            return source.read_text()
+    return default
+
+
+def save(path, text):
+    if path.exists() and path.read_text() == text:
+        return
+    with NamedTemporaryFile('w', dir=path.parent, delete=False) as tmp:
+        tmp.write(text)
+    Path(tmp.name).replace(path)
+
+
+xml = load(uca, '<actions>\n</actions>\n')
+shortcuts = load(accels, '')
+root = ET.fromstring(xml)
+if root.tag != 'actions':
+    raise SystemExit(f'Unexpected Thunar configuration: {uca}')
+
+uid = 'arch-quick-look'
+command = 'arch-preview %f'
+for action in root.findall('action'):
+    if action.findtext('unique-id') == uid:
+        if action.findtext('command') != command:
+            raise SystemExit(f'Conflicting action {uid} in {uca}; no changes made')
+        break
+else:
+    entry = f'''<action>
+    <icon>document-preview</icon>
+    <name>Quick Look</name>
+    <unique-id>{uid}</unique-id>
+    <command>{command}</command>
+    <description>Preview the selected file</description>
+    <range>1-1</range>
+    <patterns>*</patterns>
+    <audio-files/><image-files/><other-files/><text-files/><video-files/>
+</action>
+'''
+    # Keep the original comments, doctype, translations and formatting intact.
+    if '</actions>' in xml:
+        before, _, after = xml.rpartition('</actions>')
+        xml = before + entry + '</actions>' + after
+    else:
+        xml = re.sub(r'<actions\s*/>', '<actions>\n' + entry + '</actions>', xml)
+    if ET.fromstring(xml).find(f"action[unique-id='{uid}']") is None:
+        raise SystemExit(f'Cannot append action to {uca}; no changes made')
+
+path = f'<Actions>/ThunarActions/uca-action-{uid}'
+binding = f'(gtk_accel_path "{path}" "space")\n'
+pattern = re.compile(r'^\s*\(gtk_accel_path\s+"([^"]+)"\s+"([^"]*)"\s*\)')
+lines = []
+for line in shortcuts.splitlines(keepends=True):
+    match = pattern.match(line)
+    if match:
+        name, key = match.groups()
+        if name == path:
+            continue
+        if key.lower() == 'space':
+            raise SystemExit(f'Space already belongs to {name} in {accels}; no changes made')
+    lines.append(line)
+shortcuts = ''.join(lines)
+if shortcuts and not shortcuts.endswith('\n'):
+    shortcuts += '\n'
+save(uca, xml)
+save(accels, shortcuts + binding)
+print('Quick Look: quit Thunar (thunar -q) and reopen it to load Space.')

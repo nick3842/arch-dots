@@ -70,6 +70,8 @@ export component CalendarWindow inherits Window {
     in property <int> month;
     in property <int> generation;
     in property <string> heading;
+    in property <string> forecast: "Weather";
+    callback weather;
     in property <string> status;
     in property <bool> google;
     in-out property <bool> week;
@@ -165,7 +167,7 @@ export component CalendarWindow inherits Window {
         grid := Rectangle {
             x: root.pad; y: bar.y + bar.height + 14px;
             width: root.compact ? parent.width - root.pad * 2 : agenda.x - self.x - 14px;
-            height: root.compact ? (parent.height - self.y - 54px) * 0.55 : parent.height - self.y - 58px;
+            height: root.compact ? (parent.height - self.y - 96px) * 0.55 : parent.height - self.y - 58px;
             background: Skin.panel; border-radius: 18px;
             private property <length> cell-w: (self.width - 16px) / (root.week ? 1 : 7);
             private property <length> top: root.week ? 8px : 32px;
@@ -214,7 +216,7 @@ export component CalendarWindow inherits Window {
             width: root.compact ? parent.width - root.pad * 2 : clamp(parent.width * 0.32, 246px, 390px);
             x: parent.width - self.width - root.pad;
             y: root.compact ? grid.y + grid.height + 10px : grid.y;
-            height: parent.height - self.y - 58px;
+            height: parent.height - self.y - (root.compact ? 100px : 58px);
             background: Skin.panel; border-radius: 18px;
             Text {
                 x: 16px; y: 0px; width: parent.width - 32px; height: 49px; vertical-alignment: center;
@@ -249,9 +251,16 @@ export component CalendarWindow inherits Window {
             label: root.google ? "Online Accounts" : "Connect Google";
             clicked => { root.launch("accounts"); }
         }
+        forecast-button := Button {
+            width: root.compact ? parent.width - 2 * root.pad : min(310px, external.x - accounts.x - accounts.width - 20px);
+            x: root.compact ? root.pad : external.x - self.width - 10px;
+            y: root.compact ? accounts.y - 42px : accounts.y;
+            label: root.forecast;
+            clicked => { root.weather(); }
+        }
         if root.chosen.events.length > 0 : Text {
             x: accounts.x + accounts.width + 10px; y: accounts.y; height: 34px;
-            width: max(0px, external.x - self.x - 6px); text: root.status; color: Skin.secondary; overflow: elide; font-size: 13px;
+            width: max(0px, (root.compact ? external.x : forecast-button.x) - self.x - 6px); text: root.status; color: Skin.secondary; overflow: elide; font-size: 13px;
         }
         external := Button {
             x: parent.width - self.width - root.pad; y: accounts.y; width: 131px;

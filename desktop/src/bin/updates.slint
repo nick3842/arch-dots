@@ -1,0 +1,134 @@
+import { Skin } from "skin.slint";
+
+export struct Upgrade { name: string, detail: string }
+export struct Source { checking: bool, error: string, rows: [Upgrade] }
+
+component Button inherits FocusScope {
+    in property <string> label;
+    in property <bool> selected;
+    callback clicked;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    key-pressed(e) => {
+        if (e.text == Key.Return || e.text == Key.Space) { root.clicked(); return accept; }
+        reject
+    }
+    Rectangle {
+        border-radius: 11px;
+        background: touch.pressed ? Skin.accent.with-alpha(0.35) : touch.has-hover ? Skin.accent.with-alpha(0.2) : root.selected ? Skin.selected : Skin.panel;
+        border-width: root.has-focus ? 2px : 0px;
+        border-color: Skin.accent;
+        Text {
+            text: root.label; color: !root.enabled ? Skin.muted : root.selected ? Skin.accent : Skin.fg;
+            horizontal-alignment: center; vertical-alignment: center; font-weight: 600;
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled; mouse-cursor: pointer;
+        clicked => { root.focus(); root.clicked(); }
+    }
+}
+
+export component Updates inherits Window {
+    in property <[Source]> sources;
+    in property <int> pending;
+    in property <bool> installing;
+    in property <string> notice;
+    private property <int> current;
+    private property <Source> source: sources[current];
+    private property <[string]> names: ["Arch", "AUR", "Flatpak"];
+    private property <bool> ready: pending == 0 && !installing;
+    in-out property <bool> include-aur;
+    callback refresh;
+    callback install(int);
+    title: "Update Manager";
+    no-frame: true;
+    preferred-width: 842px; preferred-height: 514px;
+    min-width: 430px; min-height: 350px;
+    default-font-family: "Adwaita Sans";
+    default-font-size: 15px;
+    background: Skin.bg;
+    forward-focus: keys;
+    function choose(i: int) { root.current = i; list.content-y = 0px; }
+    function check() {
+        if (root.current == 1) { root.include-aur = true; }
+        root.refresh();
+    }
+    keys := FocusScope {
+        focus-on-tab-navigation: false;
+        capture-key-pressed(e) => {
+            if (e.text == Key.Escape) { root.close(); }
+            else if (e.text == Key.LeftArrow) { root.choose(mod(root.current + 2, 3)); }
+            else if (e.text == Key.RightArrow) { root.choose(mod(root.current + 1, 3)); }
+            else if (e.text == Key.F5 || e.text == "r") { if (root.ready) { root.check(); } }
+            else if (e.text == Key.UpArrow || e.text == Key.DownArrow) {
+                list.content-y = clamp(list.content-y + (e.text == Key.UpArrow ? 44px : -44px), min(0px, list.height - list.content-height), 0px);
+            }
+            else { return reject; }
+            accept
+        }
+        VerticalLayout {
+            padding: 18px; spacing: 12px;
+            HorizontalLayout {
+                height: 36px; spacing: 8px;
+                WindowMoveArea {
+                    horizontal-stretch: 1;
+                    Text { text: "Update Manager"; font-size: 22px; font-weight: 700; color: Skin.fg; vertical-alignment: center; }
+                }
+                Button { width: 100px; label: root.pending > 0 ? "Checking…" : root.current == 1 && !root.include-aur ? "Check AUR" : "Refresh"; enabled: root.ready; clicked => { root.check(); } }
+                Button { width: 36px; label: "×"; clicked => { root.close(); } }
+            }
+            HorizontalLayout {
+                height: 42px; spacing: 8px;
+                for item[i] in root.sources: Button {
+                    horizontal-stretch: 1;
+                    label: root.names[i] + "   " + (i == 1 && !root.include-aur ? "–" : item.checking ? "…" : item.error != "" ? "!" : "\{item.rows.length}");
+                    selected: root.current == i;
+                    clicked => { root.choose(i); }
+                }
+            }
+            Rectangle {
+                background: Skin.panel; border-radius: 14px; vertical-stretch: 1; clip: true;
+                list := Flickable {
+                    content-width: self.width;
+                    content-height: max(self.height, root.source.rows.length * 44px);
+                    changed content-height => { self.content-y = clamp(self.content-y, self.height - self.content-height, 0px); }
+                    for row[i] in root.source.rows: Rectangle {
+                        y: 44px * i; width: list.width; height: 44px;
+                        background: mod(i, 2) == 1 ? Skin.fg.with-alpha(0.035) : transparent;
+                        HorizontalLayout {
+                            padding-left: 14px; padding-right: 14px; spacing: 12px;
+                            Text { text: row.name; color: Skin.fg; font-weight: 600; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
+                            Text { text: row.detail; color: Skin.secondary; overflow: elide; max-width: list.width * 0.53; horizontal-alignment: right; vertical-alignment: center; }
+                        }
+                    }
+                }
+                if list.content-height > list.height: Rectangle {
+                    width: 3px; x: parent.width - 6px;
+                    height: parent.height * parent.height / list.content-height;
+                    y: -list.content-y * (list.height / list.content-height);
+                    background: Skin.muted; border-radius: 2px;
+                }
+                if root.source.rows.length == 0: Text {
+                    x: 20px; width: parent.width - 40px;
+                    text: root.current == 1 && !root.include-aur ? "Check AUR sends foreign package names to aur.archlinux.org for this session." : root.source.checking ? "Checking \{root.names[root.current]}…" : root.source.error != "" ? "Could not check \{root.names[root.current]}\n\{root.source.error}" : "No \{root.names[root.current]} updates found";
+                    wrap: word-wrap; overflow: elide; horizontal-alignment: center; vertical-alignment: center; color: Skin.secondary;
+                }
+            }
+            HorizontalLayout {
+                height: 58px; spacing: 14px;
+                Text {
+                    horizontal-stretch: 1; wrap: word-wrap; overflow: elide; color: Skin.secondary; font-size: 14px; vertical-alignment: center;
+                    text: root.installing ? "Follow the prompts in the terminal. The list will refresh when it closes." : root.notice != "" ? root.notice : root.current == 1 ? "Foreign package names are checked against the AUR. Review builds in the terminal. Includes a full Arch upgrade." : root.current == 0 ? "Confirm a full system upgrade in the terminal. Partial upgrades are not supported." : "Confirm updates for all Flatpak apps and runtimes in the terminal.";
+                }
+                Button {
+                    width: 164px; height: 42px; selected: true;
+                    enabled: root.ready && root.source.rows.length > 0;
+                    label: root.current == 1 ? "Update Arch + AUR" : "Update \{root.names[root.current]}";
+                    clicked => { root.install(root.current); }
+                }
+            }
+        }
+    }
+}

@@ -26,7 +26,15 @@ local function number(key, default, low, high)
     return default
 end
 hl.monitor({ output = '', mode = 'preferred', position = 'auto', scale = 2 })
-hl.monitor({ output = 'eDP-1', mode = 'preferred', position = 'auto', scale = number('scale', 2, 1, 2) })
+local runtime = os.getenv('XDG_RUNTIME_DIR')
+local mode = 'preferred'
+local power = runtime and io.open(runtime .. '/desktop-power-mode', 'r')
+if power then
+    local hz = power:read('*l')
+    power:close()
+    if hz == '60' or hz == '120' then mode = '3456x2234@' .. hz end
+end
+hl.monitor({ output = 'eDP-1', mode = mode, position = 'auto', scale = number('scale', 2, 1, 2) })
 
 -- Read the same generated rgb values as hyprlock, without executing theme code.
 local colors = {}
@@ -73,7 +81,11 @@ animate('layers', 2.5, 'reveal', 'fade')
 animate('workspaces', 3.2, 'reveal', 'slidefade 12%')
 hl.gesture({ fingers = 3, direction = 'horizontal', action = 'workspace' })
 hl.on('hyprland.start', function()
-    hl.exec_cmd('systemctl --user import-environment WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE && systemctl --user start hyprpolkitagent hypridle desktop-clipboard mako')
+    hl.exec_cmd([[systemctl --user import-environment WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE && {
+        systemctl --user start hyprpolkitagent hypridle desktop-clipboard mako
+        if [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/desktop-power.json" ]; then systemctl --user restart desktop-power.timer; fi
+        desktop-startup
+    }]])
     hl.exec_cmd('gnome-keyring-daemon --start --components=secrets')
     hl.exec_cmd('waybar')
     hl.exec_cmd('hyprpaper')
@@ -92,13 +104,25 @@ hl.window_rule({
 })
 hl.window_rule({
     name = 'spotlight',
-    match = { class = '^org[.]archdots[.](Spotlight|Clipboard)$' },
+    match = { class = '^org[.]archdots[.](Spotlight|Clipboard|Overview|Preview)$' },
     float = true, center = true, border_size = 1,
 })
 
 local d = hl.dsp
+local remaps = {}
+local overrides = io.open(config .. '/hypr/shortcuts.conf', 'r')
+if overrides then
+    for line in overrides:lines() do
+        local from, to = line:match('^([^=]+)=([%w_ +%-]+)$')
+        if from then remaps[from] = to end
+    end
+    overrides:close()
+end
+local catalog = runtime and io.open(runtime .. '/arch-shortcuts.tsv', 'w')
 local function bind(key, description, action)
-    hl.bind('SUPER + ' .. key, action, { description = description })
+    key = tostring(key)
+    if catalog then catalog:write(key, '\t', description, '\n') end
+    hl.bind('SUPER + ' .. (remaps[key] or key), action, { description = description })
 end
 bind('Return', 'Open a new terminal window', function()
     local tern = hl.get_window('class:^so[.]stencil[.]tern$')
@@ -111,6 +135,7 @@ bind('Return', 'Open a new terminal window', function()
 end)
 bind('SHIFT + Return', 'Open Foot terminal', d.exec_cmd('foot'))
 bind('Space', 'Toggle Spotlight', d.exec_cmd('arch-spotlight'))
+bind('O', 'Show window overview', d.exec_cmd('arch-overview'))
 bind('C', 'Toggle Control Center', d.exec_cmd('arch-control'))
 bind('A', 'Open Calendar', d.exec_cmd('arch-calendar'))
 bind('SHIFT + V', 'Open clipboard history', d.exec_cmd('desktop-menu clipboard'))
@@ -150,10 +175,16 @@ for i = 1, 10 do
     bind(i % 10, 'Switch to workspace ' .. i, d.focus({ workspace = i }))
     bind('SHIFT + ' .. (i % 10), 'Move window to workspace ' .. i, d.window.move({ workspace = i }))
 end
+if catalog then catalog:close() end
 hl.bind('SUPER + mouse:272', d.window.drag(), { mouse = true, description = 'Drag window' })
 hl.bind('SUPER + mouse:273', d.window.resize(), { mouse = true, description = 'Resize window' })
 
 local function hardware(key, command, repeatable)
+    local device = key:match('^AudioMic') and 'mic'
+        or (key:match('Volume$') or key == 'AudioMute') and 'volume'
+        or key:match('^MonBrightness') and 'display'
+        or key:match('^KbdBrightness') and 'keyboard'
+    if device then command = command .. ' && arch-slint --osd ' .. device end
     hl.bind('XF86' .. key, d.exec_cmd(command), { locked = true, repeating = repeatable or false })
 end
 hardware('AudioRaiseVolume', 'wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+', true)

@@ -4,7 +4,7 @@
   "height": 36,
   "margin": "10 12 0 12",
   "modules-left": ["custom/launcher", "hyprland/workspaces"],
-  "modules-right": ["tray", "group/levels", "group/radios", "battery", "clock"],
+  "modules-right": ["tray", "group/levels", "group/radios", "custom/weather", "battery", "clock"],
 
   "group/levels": {
     "orientation": "horizontal",
@@ -40,13 +40,13 @@
     "format-muted": "󰝟",
     "tooltip-format": "{desc} · {volume}%",
     "on-click": "pavucontrol",
-    "on-click-right": "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"
+    "on-click-right": "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle && arch-slint --osd volume"
   },
   "backlight": {
     "format": "󰃠",
     "tooltip-format": "Brightness · {percent}%",
-    "on-scroll-up": "brightnessctl -e4 -n2 set 5%+",
-    "on-scroll-down": "brightnessctl -e4 -n2 set 5%-"
+    "on-scroll-up": "brightnessctl -e4 -n2 set 5%+ && arch-slint --osd display",
+    "on-scroll-down": "brightnessctl -e4 -n2 set 5%- && arch-slint --osd display"
   },
   "backlight/slider": { "min": 2 },
   "network": {
@@ -63,6 +63,15 @@
     "format": "󰂯",
     "format-connected": "󰂱 {num_connections}",
     "format-off": "󰂲"
+  },
+  "custom/weather": {
+    "exec": "arch-slint --weather-bar",
+    "return-type": "json",
+    "escape": true,
+    "interval": 300,
+    "signal": 8,
+    "on-click": "arch-weather",
+    "exec-on-event": false
   },
   "battery": {
     "states": {

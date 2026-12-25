@@ -1,0 +1,51 @@
+import { Skin } from "skin.slint";
+
+export component Indicator inherits Window {
+    in property <int> device;
+    in property <int> level;
+    in property <bool> muted;
+    default-font-family: "Adwaita Sans";
+    background: transparent;
+    private property <[string]> names: ["Volume", "Microphone", "Display brightness", "Keyboard backlight"];
+    private property <[string]> glyphs: [
+        "M3 9H7L13 4V20L7 15H3Z M16 9Q19 12 16 15 M19 6Q25 12 19 18",
+        "M9 5A3 3 0 0 1 15 5V11A3 3 0 0 1 9 11Z M5 10A7 7 0 0 0 19 10M12 17V22M9 22H15",
+        "M7 12A5 5 0 1 0 17 12A5 5 0 1 0 7 12M12 1V3M12 21V23M1 12H3M21 12H23M4 4L5.5 5.5M18.5 18.5L20 20M4 20L5.5 18.5M18.5 5.5L20 4",
+        "M2 10H22V21H2Z M6 14H7M11 14H12M16 14H17M8 18H16 M12 3V6M5 4L7 6M19 4L17 6"
+    ];
+    Rectangle {
+        border-radius: 19px;
+        border-width: 1px;
+        border-color: Skin.accent.with-alpha(0.4);
+        background: Skin.bg.with-alpha(0.97);
+        Rectangle {
+            x: 14px; width: 42px; height: 42px; border-radius: 13px;
+            background: root.muted ? Skin.panel : Skin.selected;
+            Path {
+                width: 23px; height: 23px;
+                viewbox-width: 24; viewbox-height: 24;
+                commands: root.glyphs[root.device] + (root.muted ? " M3 3L21 21" : "");
+                stroke: root.muted ? Skin.secondary : Skin.accent;
+                stroke-width: 1.8px; stroke-line-cap: round; stroke-line-join: round;
+            }
+        }
+        Text {
+            x: 70px; y: 13px; text: root.names[root.device];
+            color: Skin.fg; font-size: 15px; font-weight: 600;
+        }
+        Text {
+            x: parent.width - self.width - 18px; y: 14px;
+            text: root.muted ? "Muted" : "\{root.level}%";
+            color: root.muted ? Skin.secondary : Skin.accent;
+            font-size: 14px; font-weight: 600;
+        }
+        Rectangle {
+            x: 70px; y: 44px; width: parent.width - 88px; height: 7px;
+            border-radius: 4px; background: Skin.fg.with-alpha(0.15);
+            Rectangle {
+                x: 0px; width: parent.width * min(100, root.level) / 100;
+                border-radius: 4px; background: root.muted ? Skin.muted : Skin.accent;
+            }
+        }
+    }
+}

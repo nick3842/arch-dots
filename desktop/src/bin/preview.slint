@@ -1,0 +1,161 @@
+import { Skin } from "skin.slint";
+
+component Action inherits Rectangle {
+    in property <string> label;
+    in property <string> symbol;
+    callback activate;
+    width: 34px; height: 34px;
+    border-radius: 17px;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { root.activate(); }
+    background: touch.pressed ? Skin.selected : touch.has-hover ? Skin.accent.with-alpha(0.18) : Skin.panel;
+    Path {
+        width: 18px; height: 18px;
+        viewbox-width: 24; viewbox-height: 24;
+        stroke-width: 2px; stroke: Skin.fg;
+        stroke-line-cap: round; stroke-line-join: round;
+        commands: root.symbol;
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.activate(); } }
+}
+
+export component QuickLook inherits Window {
+    in property <string> filename;
+    in property <string> location;
+    in property <string> info;
+    in property <string> modified;
+    in property <string> document;
+    in property <string> notice;
+    in property <image> frame;
+    in property <bool> visible-frame;
+    in property <bool> truncated;
+    in property <bool> video;
+    in property <bool> pdf;
+    in property <int> last;
+    in-out property <bool> busy: true;
+    in-out property <int> position;
+    callback seek(int);
+    private property <int> step: video ? min(50, max(1, ceil(last / 20))) : 1;
+    title: "Quick Look";
+    no-frame: true;
+    preferred-width: 842px;
+    preferred-height: 514px;
+    default-font-family: "Adwaita Sans";
+    default-font-size: 15px;
+    background: Skin.bg;
+    forward-focus: keys;
+
+    pure function timestamp(t: int) -> string {
+        return "\{floor(t / 600)}:" + (mod(t, 600) < 100 ? "0" : "") + "\{floor(mod(t, 600) / 10)}.\{mod(t, 10)}";
+    }
+    function go(target: int) {
+        if (clamp(target, 0, root.last) != root.position) {
+            root.position = clamp(target, 0, root.last);
+            root.busy = true;
+            root.seek(root.position);
+        }
+    }
+    function move-by(delta: int, scroll: length) {
+        if (root.document != "") {
+            page.content-y = clamp(page.content-y - scroll, page.height - page.content-height, 0px);
+        } else { root.go(root.position + delta); }
+    }
+    keys := FocusScope {
+        capture-key-pressed(event) => {
+            if (event.text == Key.Escape || event.text == Key.Space) { root.close(); }
+            else if (event.text == Key.LeftArrow || event.text == Key.UpArrow) { root.move-by(event.modifiers.shift ? -1 : -root.step, -42px); }
+            else if (event.text == Key.RightArrow || event.text == Key.DownArrow) { root.move-by(event.modifiers.shift ? 1 : root.step, 42px); }
+            else if (event.text == Key.PageUp) { root.move-by(-root.step, 26px - page.height); }
+            else if (event.text == Key.PageDown) { root.move-by(root.step, page.height - 26px); }
+            else if (event.text == Key.Home) { root.go(0); page.content-y = 0px; }
+            else if (event.text == Key.End) { root.go(root.last); page.content-y = page.height - page.content-height; }
+            else { return reject; }
+            accept
+        }
+        VerticalLayout {
+            padding-left: 16px; padding-right: 16px;
+            HorizontalLayout {
+                height: 64px; spacing: 14px;
+                VerticalLayout {
+                    alignment: center; spacing: 2px;
+                    Text { text: root.filename; color: Skin.fg; font-size: 18px; font-weight: 700; overflow: elide; }
+                    Text { text: root.info; color: Skin.secondary; font-size: 13px; overflow: elide; }
+                }
+                Action { label: "Close"; symbol: "M6 6L18 18M18 6L6 18"; activate => { root.close(); } }
+            }
+            Rectangle {
+                vertical-stretch: 1;
+                border-radius: 13px; background: Skin.panel; clip: true;
+                if root.visible-frame : Image {
+                    width: parent.width; height: parent.height;
+                    source: root.frame; image-fit: contain;
+                }
+                page := Flickable {
+                    visible: root.document != "";
+                    content-width: self.width;
+                    content-height: max(self.height, body.height + 32px);
+                    body := Text {
+                        x: 16px; y: 16px;
+                        width: page.width - 32px; height: self.preferred-height;
+                        text: root.document;
+                        font-family: "monospace"; font-size: 14px;
+                        wrap: char-wrap; color: Skin.fg;
+                    }
+                }
+                if root.notice != "" : VerticalLayout {
+                    alignment: center; padding: 28px; spacing: 10px;
+                    Path {
+                        width: 44px; height: 44px;
+                        viewbox-width: 24; viewbox-height: 24;
+                        stroke: Skin.accent; stroke-width: 1.3px; stroke-line-join: round;
+                        commands: "M5 2H14L20 8V22H5ZM14 2V8H20M9 13H16M9 17H14";
+                    }
+                    Text { text: root.notice; horizontal-alignment: center; font-size: 18px; font-weight: 600; color: Skin.fg; overflow: elide; }
+                    Text { text: root.location; horizontal-alignment: center; color: Skin.secondary; overflow: elide; }
+                    Text { text: root.modified; horizontal-alignment: center; color: Skin.secondary; }
+                }
+                if root.busy : Rectangle {
+                    width: 110px; height: 36px; border-radius: 18px;
+                    background: Skin.bg.with-alpha(0.9);
+                    Text { text: "Loading…"; horizontal-alignment: center; color: Skin.fg; }
+                }
+            }
+            HorizontalLayout {
+                height: 52px; spacing: 12px;
+                if root.last > 0 : Action {
+                    label: "Previous"; symbol: "M15 5L8 12L15 19"; opacity: root.position == 0 ? 0.4 : 1;
+                    activate => { root.go(root.position - root.step); }
+                }
+                Text {
+                    vertical-alignment: center; color: Skin.secondary; font-size: 13px; overflow: elide;
+                    horizontal-stretch: root.last > 0 ? 0 : 1;
+                    text: root.video ? "Silent   ·   " + root.timestamp(root.position) + " / " + root.timestamp(root.last)
+                        : root.pdf ? "Page \{root.position + 1} of \{root.last + 1}"
+                        : root.document != "" ? (root.truncated ? "Text   ·   First 64 KiB" : "Text") : root.modified;
+                }
+                if root.last > 0 : Rectangle {
+                    horizontal-stretch: 1; height: 34px;
+                    private property <length> offset: (self.width - 12px) * root.position / max(1, root.last);
+                    Rectangle {
+                        x: 6px; height: 4px; width: parent.width - 12px;
+                        border-radius: 2px; background: Skin.fg.with-alpha(0.14);
+                        Rectangle { x: 0px; width: parent.width * root.position / max(1, root.last); border-radius: 2px; background: Skin.accent; }
+                    }
+                    Rectangle { x: parent.offset; width: 12px; height: 12px; border-radius: 6px; background: Skin.accent; }
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        function update() { root.go(round((self.mouse-x - 6px) / max(1px, self.width - 12px) * root.last)); }
+                        pointer-event(event) => { if (event.kind == PointerEventKind.down) { self.update(); } }
+                        moved => { if (self.pressed) { self.update(); } }
+                    }
+                }
+                if root.last > 0 : Action {
+                    label: "Next"; symbol: "M9 5L16 12L9 19"; opacity: root.position == root.last ? 0.4 : 1;
+                    activate => { root.go(root.position + root.step); }
+                }
+                Text { text: "Space to close"; horizontal-alignment: right; vertical-alignment: center; font-size: 13px; color: Skin.secondary; }
+            }
+        }
+    }
+}

@@ -66,7 +66,7 @@ if ! $SKIP_PACKAGES; then
     hyprpolkitagent hyprlock hypridle hyprpaper \
     greetd greetd-tuigreet greetd-regreet sway \
     waybar mako meson ninja wayland-protocols foot chromium thunar xorg-xwayland xdg-utils power-profiles-daemon \
-    wl-clipboard grim slurp \
+    wl-clipboard grim slurp file ffmpeg poppler pacman-contrib \
     brightnessctl playerctl pamixer pavucontrol wireplumber networkmanager \
     bluez bluez-utils gnome-keyring libsecret \
     neovim ripgrep fd fzf btop geary fish fastfetch \
@@ -77,16 +77,23 @@ fi
 
 # 2. Link scripts and dotfiles
 log "Linking bin scripts and ~/.config files"
-for tool in theme-set theme-picker desktop-menu spotify-web; do
+for tool in theme-set theme-picker desktop-menu spotify-web clipboard-history desktop-power desktop-startup; do
   link_path "$REPO_DIR/bin/$tool" "$HOME/.local/bin/$tool"
 done
-for app in settings calendar control spotlight clipboard; do
+for app in settings calendar control spotlight clipboard overview power preferences updates weather; do
   link_path "$REPO_DIR/config/settings/arch-settings" "$HOME/.local/bin/arch-$app"
   entry="org.archdots.${app^}.desktop"
   link_path "$REPO_DIR/config/settings/$entry" "$HOME/.local/share/applications/$entry"
 done
 link_path "$REPO_DIR/config/spotify/spotify-web.desktop" "$HOME/.local/share/applications/spotify-web.desktop"
-link_path "$REPO_DIR/config/systemd/user/desktop-clipboard.service" "$HOME/.config/systemd/user/desktop-clipboard.service"
+link_path "$REPO_DIR/config/settings/arch-settings" "$HOME/.local/bin/arch-preview"
+"$REPO_DIR/bin/install-quick-look"
+for unit in desktop-clipboard.service desktop-clipboard-expire.{service,timer} desktop-power.{service,timer}; do
+  link_path "$REPO_DIR/config/systemd/user/$unit" "$HOME/.config/systemd/user/$unit"
+done
+if [[ -n ${DBUS_SESSION_BUS_ADDRESS:-} ]]; then
+  systemctl --user daemon-reload
+fi
 link_path "$REPO_DIR/config/xdg-terminals.list" "$HOME/.config/xdg-terminals.list"
 link_path "$REPO_DIR/config/xdg-desktop-portal/hyprland-portals.conf" "$HOME/.config/xdg-desktop-portal/hyprland-portals.conf"
 

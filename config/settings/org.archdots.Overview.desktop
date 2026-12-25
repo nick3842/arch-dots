@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Window Overview
+Comment=Find windows across Hyprland workspaces
+Exec=arch-overview
+Icon=preferences-desktop-multitasking
+Terminal=false
+Categories=Utility;
+Keywords=Windows;Workspaces;Overview;Switch;
+StartupWMClass=org.archdots.Overview

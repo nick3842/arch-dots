@@ -1,0 +1,8 @@
+[Unit]
+Description=Remove clipboard entries older than one day
+PartOf=desktop-clipboard.service
+After=desktop-clipboard.service
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/clipboard-history expire

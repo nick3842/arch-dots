@@ -1,0 +1,157 @@
+import { Skin } from "skin.slint";
+
+export struct PrefRow { id: string, title: string, detail: string, action: string, extra: string, value: string }
+
+component Chip inherits FocusScope {
+    in property <string> label;
+    in property <bool> active;
+    callback hit;
+    callback reveal;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { root.hit(); }
+    focus-gained(reason) => { root.reveal(); }
+    key-pressed(e) => {
+        if (e.text == Key.Return || e.text == Key.Space) { root.hit(); return accept; }
+        reject
+    }
+    height: 34px;
+    width: caption.preferred-width + 26px;
+    Rectangle {
+        border-radius: 11px;
+        background: touch.has-hover ? Skin.accent.with-alpha(0.23) : root.active ? Skin.selected : Skin.fg.with-alpha(0.06);
+        border-width: root.has-focus ? 2px : 0px;
+        border-color: Skin.accent;
+        caption := Text { text: root.label; color: root.active ? Skin.accent : Skin.fg; font-weight: 600; horizontal-alignment: center; }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.focus(); root.hit(); } }
+}
+
+component Entry inherits Rectangle {
+    in property <string> hint;
+    in-out property <string> value <=> field.text;
+    callback edited(string);
+    callback submit;
+    forward-focus: field;
+    height: 36px;
+    border-radius: 10px;
+    background: Skin.panel;
+    border-width: 1px;
+    border-color: field.has-focus ? Skin.accent : Skin.muted.with-alpha(0.35);
+    Rectangle {
+        x: 12px; width: parent.width - 24px; clip: true;
+        if root.value == "": Text { text: root.hint; color: Skin.secondary; }
+        field := TextInput {
+            color: Skin.fg; vertical-alignment: center; accessible-label: root.hint;
+            selection-background-color: Skin.accent; selection-foreground-color: Skin.bg;
+            edited => { root.edited(self.text); }
+            accepted => { root.submit(); }
+        }
+    }
+}
+
+export component Preferences inherits Window {
+    title: "Desktop Preferences";
+    no-frame: true;
+    preferred-width: 842px; preferred-height: 514px;
+    default-font-family: "Adwaita Sans"; default-font-size: 14px;
+    background: Skin.bg;
+    in property <[PrefRow]> rows;
+    in property <[PrefRow]> all-rows;
+    in-out property <string> query <=> search.value;
+    in property <int> page;
+    in property <string> app;
+    in property <string> status;
+    in property <bool> busy;
+    in-out property <string> editing;
+    callback request(int, string, string, string);
+    callback filter(string);
+    callback quit;
+    forward-focus: search;
+    function open(p: int, a: string) {
+        if (!busy) {
+            root.editing = ""; search.value = ""; view.content-y = 0px;
+            root.request(p, a, "", "");
+        }
+    }
+    function apply(id: string, action: string) {
+        if (!busy) { root.request(page, app, id, action); }
+    }
+    FocusScope {
+        capture-key-pressed(e) => {
+            if (e.text == Key.Escape) { root.quit(); return accept; }
+            if (e.modifiers.control && e.text == "f") { search.focus(); return accept; }
+            reject
+        }
+        VerticalLayout {
+            padding: 20px; spacing: 12px;
+            HorizontalLayout {
+                spacing: 6px; height: 34px;
+                Text { text: "Desktop Preferences"; font-size: 20px; font-weight: 700; color: Skin.fg; horizontal-stretch: 1; }
+                for tab[i] in ["Permissions", "Startup", "Shortcuts"]: Chip {
+                    label: tab; active: i == root.page || (i == 1 && root.page == 3);
+                    hit => { root.open(i, ""); }
+                }
+                Chip { label: "×"; accessible-label: "Close"; hit => { root.quit(); } }
+            }
+            HorizontalLayout {
+                height: 36px; spacing: 10px;
+                if root.app != "" || root.page == 3: Chip { label: "‹  Back"; hit => { root.open(root.page == 3 ? 1 : 0, ""); } }
+                search := Entry { hint: "Filter by name or detail…"; horizontal-stretch: 1; edited(t) => { view.content-y = 0px; root.filter(t); } }
+                if root.page == 1: Chip { label: "+  Add application"; active: true; hit => { root.open(3, ""); } }
+                Chip { label: "Refresh"; hit => { root.open(root.page, root.app); } }
+            }
+            Text {
+                text: root.page == 0 ? (root.app == "" ? "Flatpak applications  ·  Select an app to manage overrides for your account." : root.app + "  ·  User overrides only. Default inherits other rules. Restart the app to apply.") : root.page == 1 ? "Run at Hyprland login  ·  Your settings take precedence over system entries. Desktop restrictions still apply." : root.page == 3 ? "Select a trusted application to copy its launcher into your login items." : "Super is always included. Enter a letter, number, arrow, F1–F12, Space, Return, Escape or comma, optionally with Ctrl, Alt or Shift.";
+                color: Skin.secondary; wrap: word-wrap; height: 38px;
+            }
+            Rectangle {
+                background: Skin.panel; border-radius: 15px; clip: true; vertical-stretch: 1;
+                if root.rows.length == 0: Text { text: root.busy ? "Loading…" : "No matching items"; horizontal-alignment: center; color: Skin.secondary; }
+                view := Flickable {
+                    content-width: self.width; content-height: max(self.height, root.rows.length * 59px);
+                    mouse-drag-pan-enabled: false;
+                    for item[i] in root.rows: row := Rectangle {
+                        y: i * 59px; height: 59px; width: view.width;
+                        function reveal-row() {
+                            view.content-y = clamp(view.content-y, -self.y, view.height - self.y - self.height);
+                        }
+                        HorizontalLayout {
+                            padding-left: 16px; padding-right: 16px; padding-top: 12px; spacing: 7px;
+                            VerticalLayout {
+                                horizontal-stretch: 1; padding-bottom: 10px;
+                                Text { text: item.title; color: Skin.fg; font-weight: 600; overflow: elide; }
+                                Text { text: item.detail; color: Skin.secondary; font-size: 13px; overflow: elide; }
+                            }
+                            if item.extra != "": Chip { label: item.extra; reveal => { row.reveal-row(); } hit => { root.apply(item.id, item.extra); } }
+                            if root.app != "": Chip { label: "Deny"; active: item.value == "Deny"; reveal => { row.reveal-row(); } hit => { root.apply(item.id, "Deny"); } }
+                            if item.action != "": Chip {
+                                label: item.action; active: root.app == "" || item.value == "Allow";
+                                reveal => { row.reveal-row(); }
+                                hit => {
+                                    if (root.page == 2) { root.editing = item.id; combo.value = item.value; combo.focus(); }
+                                    else if (root.page == 0 && root.app == "") { root.open(0, item.id); }
+                                    else { root.apply(item.id, item.action); }
+                                }
+                            }
+                        }
+                        Rectangle { y: parent.height - 1px; height: 1px; background: Skin.muted.with-alpha(0.12); }
+                    }
+                }
+                if view.content-height > view.height: Rectangle {
+                    x: parent.width - 5px; width: 3px; border-radius: 2px; background: Skin.muted;
+                    height: parent.height * (parent.height / view.content-height);
+                    y: -view.content-y * (parent.height / view.content-height);
+                }
+            }
+            HorizontalLayout {
+                height: root.editing == "" ? 0px : 36px; spacing: 8px;
+                Text { visible: root.editing != ""; text: root.editing + "   →   Super +"; color: Skin.fg; }
+                combo := Entry { visible: root.editing != ""; hint: "Shift + G"; horizontal-stretch: 1; submit => { root.apply(root.editing, "set:" + self.value); } }
+                if root.editing != "": Chip { label: "Cancel"; hit => { root.editing = ""; } }
+                if root.editing != "": Chip { label: "Save"; active: true; hit => { root.apply(root.editing, "set:" + combo.value); } }
+            }
+            Text { height: 34px; color: Skin.accent; wrap: word-wrap; overflow: elide; text: root.busy ? "Working…" : root.status; }
+        }
+    }
+}

@@ -1,0 +1,194 @@
+#!/usr/bin/env python3
+"""Apply opt-in policies once per power-source transition, never on UI reads."""
+
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+CONFIG = Path(os.getenv('XDG_CONFIG_HOME') or Path.home() / '.config') / 'desktop-power.json'
+RUNTIME = Path(os.environ['XDG_RUNTIME_DIR'])
+MODE = RUNTIME / 'desktop-power-mode'
+SESSION = RUNTIME / 'desktop-power-session'
+TIMER = 'desktop-power.timer'
+
+
+def read(path):
+    try:
+        return path.read_text().strip()
+    except FileNotFoundError:
+        return ''
+
+
+def write(path, data):
+    if not data:
+        path.unlink(missing_ok=True)
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix('.tmp')
+    tmp.write_text(data + '\n')
+    tmp.replace(path)
+
+
+def run(*args):
+    result = subprocess.run(args, capture_output=True, text=True, timeout=5)
+    if result.returncode:
+        raise RuntimeError(result.stderr.strip() or result.stdout.strip() or f'{args[0]} failed')
+    return result.stdout.strip()
+
+
+def supply():
+    online = []
+    capacity = status = ''
+    for device in Path('/sys/class/power_supply').glob('*'):
+        if read(device / 'scope') == 'Device':
+            continue
+        kind = read(device / 'type')
+        if kind == 'Battery':
+            capacity = read(device / 'capacity')
+            status = read(device / 'status')
+        elif kind in ('Mains', 'USB', 'USB_C', 'USB_PD', 'USB_PD_DRP'):
+            value = read(device / 'online')
+            if value in ('0', '1'):
+                online.append(value == '1')
+    if online:
+        return ('AC' if any(online) else 'Battery'), capacity
+    if status == 'Discharging':
+        return 'Battery', capacity
+    if status in ('Charging', 'Full'):
+        return 'AC', capacity
+    return '', capacity
+
+
+def panel():
+    for screen in json.loads(run('hyprctl', '-j', 'monitors')):
+        if screen['name'] == 'eDP-1':
+            return screen
+    raise RuntimeError('Internal display is not active')
+
+
+def check_modes(screen):
+    rates = {round(float(match[1])) for mode in screen['availableModes']
+             if (match := re.fullmatch(r'3456x2234@([0-9.]+)Hz', mode))}
+    if not {60, 120} <= rates:
+        raise RuntimeError('eDP-1 needs native 60 and 120 Hz modes')
+
+
+def change_mode(rate):
+    previous = read(MODE)
+    if previous == rate:
+        return
+    if rate:
+        check_modes(panel())
+    write(MODE, rate)
+    try:
+        result = run('hyprctl', 'reload')
+        if result != 'ok':
+            raise RuntimeError(result or 'Display reload failed')
+    except (OSError, RuntimeError, subprocess.TimeoutExpired):
+        write(MODE, previous)
+        raise
+
+
+def save(config):
+    write(CONFIG, json.dumps(config) if config else '')
+
+
+def change_profile(config, source):
+    # A manual selection lasts until the next source change, and becomes
+    # the profile to restore when switching off.
+    token = os.environ['HYPRLAND_INSTANCE_SIGNATURE'] + ':' + source
+    if read(SESSION) == token:
+        return
+    profile = config['profiles']
+    current = run('powerprofilesctl', 'get')
+    target = 'balanced' if source == 'AC' else 'power-saver'
+    if current != profile.get('last'):
+        profile['restore'] = current
+    if current != target:
+        run('powerprofilesctl', 'set', target)
+    profile['last'] = target
+    save(config)
+    write(SESSION, token)
+
+
+def apply(config, source):
+    if not config:
+        return
+    if not source:
+        raise RuntimeError('Power source unknown; waiting for an AC or battery reading')
+    # A disconnected panel must not prevent profile changes, or vice versa.
+    errors = []
+    for key in config:
+        try:
+            if key == 'refresh':
+                change_mode('120' if source == 'AC' else '60')
+            elif key == 'profiles':
+                change_profile(config, source)
+        except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
+            errors.append(str(error))
+    if errors:
+        raise RuntimeError('; '.join(errors))
+
+
+def configure(config, key, enabled, source):
+    if enabled:
+        if not source:
+            raise RuntimeError('Cannot determine power source')
+        if key in config:
+            return
+        run('systemctl', '--user', 'start', TIMER)
+        try:
+            if key == 'refresh':
+                change_mode('120' if source == 'AC' else '60')
+                config[key] = True
+                save(config)
+            else:
+                write(SESSION, '')
+                config[key] = {}
+                change_profile(config, source)
+        except (OSError, RuntimeError, ValueError, KeyError, subprocess.TimeoutExpired):
+            if not CONFIG.exists():
+                run('systemctl', '--user', 'stop', TIMER)
+            raise
+    elif key in config:
+        if key == 'profiles':
+            profile = config[key]
+            current = run('powerprofilesctl', 'get')
+            if current == profile.get('last') and current != profile['restore']:
+                run('powerprofilesctl', 'set', profile['restore'])
+            write(SESSION, '')
+        else:
+            change_mode('')
+        del config[key]
+        save(config)
+        if not config:
+            run('systemctl', '--user', 'stop', TIMER)
+
+
+def main(args):
+    config = json.loads(read(CONFIG) or '{}')
+    source, capacity = supply()
+    if args == ['apply']:
+        apply(config, source)
+    elif args == ['status']:
+        print(json.dumps(dict(profiles='profiles' in config, refresh='refresh' in config,
+                              source=source, capacity=capacity)))
+    elif len(args) == 2 and args[0] in ('profiles', 'refresh') and args[1] in ('on', 'off'):
+        configure(config, args[0], args[1] == 'on', source)
+    else:
+        sys.exit('Usage: desktop-power status | apply | {profiles|refresh} {on|off}')
+
+
+try:
+    if sys.argv[1:] == ['status']:
+        main(['status'])
+    else:
+        with (RUNTIME / 'desktop-power.lock').open('a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            main(sys.argv[1:])
+except (OSError, RuntimeError, ValueError, KeyError, subprocess.TimeoutExpired) as error:
+    sys.exit(str(error))

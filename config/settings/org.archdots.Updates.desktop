@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Update Manager
+Comment=Review Arch, AUR and Flatpak updates
+Exec=arch-updates
+Icon=system-software-update
+Terminal=false
+Categories=Settings;PackageManager;
+Keywords=Pacman;Upgrade;Software;AUR;Flatpak;
+StartupWMClass=org.archdots.Updates

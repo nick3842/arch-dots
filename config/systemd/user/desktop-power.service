@@ -1,0 +1,9 @@
+[Unit]
+Description=Apply desktop power policies on supply changes
+PartOf=graphical-session.target
+ConditionPathExists=%E/desktop-power.json
+
+[Service]
+Type=oneshot
+ExecCondition=/usr/bin/test -S %t/hypr/${HYPRLAND_INSTANCE_SIGNATURE}/.socket.sock
+ExecStart=%h/.local/bin/desktop-power apply

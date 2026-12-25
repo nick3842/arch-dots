@@ -1,0 +1,7 @@
+[Unit]
+Description=Expire unpinned clipboard entries
+PartOf=desktop-clipboard.service
+
+[Timer]
+OnActiveSec=1min
+OnUnitActiveSec=5min
